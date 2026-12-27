@@ -659,7 +659,7 @@ const R_START = ['############', '#..........#', '#..........#', '#..........#',
 const R_KEY = ['############', '#..........#', '#..........#', '#..........#', '#..........#', '#..........#', '#..........#', '#..........#', '############'];
 const SIZES = [[5, 3], [5, 3], [4, 4], [5, 4], [5, 4]];
 // Her haritadaki dört gizli oda
-const ODALAR = { fen: { n: 'FEN ODASI', k: 'FEN', col: [150, 255, 200], tip: 'Fen sorusunu bil: iksir çalışsın, bütün arkadaşların hemen hazır olsun!' }, spor: { n: 'SPOR SALONU', k: 'SPOR', col: [255, 205, 140], tip: 'Topun yanında {E,2}: Nişan al, basketi at, enerjin kalıcı artsın!' }, mat: { n: 'MATEMATİK ODASI', k: 'MAT', col: [190, 180, 255], tip: 'Soruyu çöz, altın sandığı kap!' }, ogr: { n: 'ÖĞRETMENLER ODASI', k: 'ÖĞR.', col: [255, 225, 160], tip: 'Şşşt! Masada karneler var, bir bak!' } };
+const ODALAR = { fen: { n: 'FEN ODASI', k: 'FEN', col: [150, 255, 200], tip: 'Fen sorusunu bil, iksir işe yarasın! Bütün arkadaşların hemen hazır olsun.' }, spor: { n: 'SPOR SALONU', k: 'SPOR', col: [255, 205, 140], tip: 'Topun yanında {E,2}: Nişan al, basketi at, enerjin kalıcı artsın!' }, mat: { n: 'MATEMATİK ODASI', k: 'MAT', col: [190, 180, 255], tip: 'Soruyu çöz, altın sandığı kap!' }, ogr: { n: 'ÖĞRETMENLER ODASI', k: 'ÖĞR.', col: [255, 225, 160], tip: 'Şşşt! Masada karneler var, bir bak!' } };
 
 function genLevel(ch, seed, diff) {
   for (let k = 0; k < 600; k++) { const L = tryLevel(ch, seed + k * 101, diff); if (L) { L.seed = seed; return L; } }
@@ -1279,7 +1279,7 @@ const ODAP = {
     use(q) {
       if (q.done || q.near === null) return; const p = G.player, o = q.o[q.near], x = q.x + (q.near - 1) * 104; if (o.v === q.a) {
         q.done = true; Snd.play('secret'); FX.word(q.x, q.y - 70, q.miss ? 'DOĞRU!' : 'DOĞRU! AFERİN!', '#9dff7a', 52); FX.stars(q.x, q.y - 60, 26, '#ffe04a', 340); G.props.push(new Prop('altinsandik', q.x, q.y - 40)); if (!q.miss) for (let i = 0; i < 4; i++) G.drop('mucevher', q.x, q.y - 60); G.say(p, q.miss ? 'Sonunda buldum!' : q.fen ? 'Fen dersi işe yaradı!' : 'Matematik benim işim!', 2);
-        if (q.fen) { for (const k in p.friends) p.friends[k] = 0; p.devCd = p.turboCd = 0; Snd.play('glass'); Snd.play('magic'); FX.smoke(x, q.y - 50, 22, 60, '#8dffb0', 170); FX.smoke(x, q.y - 50, 12, 40, '#ff9ae0', 150); FX.shake = 10; G.after(.9, () => FX.word(q.x, q.y - 110, 'KİMYA ÇALIŞTI!', '#9dff7a', 48)); G.toast('İksir çalıştı! Bütün arkadaşların dinlendi, hemen çağırabilirsin.', 5); }
+        if (q.fen) { for (const k in p.friends) p.friends[k] = 0; p.devCd = p.turboCd = 0; Snd.play('glass'); Snd.play('magic'); FX.smoke(x, q.y - 50, 22, 60, '#8dffb0', 170); FX.smoke(x, q.y - 50, 12, 40, '#ff9ae0', 150); FX.shake = 10; G.after(.9, () => FX.word(q.x, q.y - 110, 'YAŞASIN KİMYA!', '#9dff7a', 48)); G.toast('İksir işe yaradı! Bütün arkadaşların dinlendi, hemen çağırabilirsin.', 5); }
       } else {
         o.x = true; q.miss++; q.shk = .4; Snd.play('no'); if (q.fen) Snd.play('glass'); FX.word(x, q.y - 70, 'YANLIŞ!', '#ff6a5a', 40); FX.smoke(x, q.y - 24, q.fen ? 20 : 12, 30, q.fen ? SISE[q.near] : '#ff9ad0', 120); G.enemies.push(new Enemy('minisakiz', x, q.y - 10, { st: 'av', vy: -320 })); G.say(p, pick(q.fen ? ['Eyvah, köpürdü!', 'Bir daha düşüneyim...'] : ['Hop, işlem hatası!', 'Bir daha düşüneyim...']), 1.8);
       }
