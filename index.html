@@ -402,7 +402,7 @@ const Inp = {
   kol: null, no: null, izler: {}, harita: null, sagBos: true, solY: 0, tanit: false, ham: null, test: false, tur: 'xbox', bilgi: null,
   ad(i) { return KOLAD[this.tur][i]; },
   // Birlikte oynarken tuşun adı, o an sırası gelen oyuncunun kumandasına göre değişir
-  tus(k, i) { return this.ortak() ? G.player.I.tus(k, i) : this.usingPad ? this.ad(i) : k; }, ortak() { return !!G.ekipli && !!Scene.cur && !!Scene.cur.playing; }, kare: 0, bildir(s, dur = 3.5) { this.bilgi = { s, t: 0, dur }; },
+  tus(k, i) { return this.ortak() ? G.player.I.tus(k, i) : this.usingPad ? this.ad(i) : k; }, ortak() { return !!G.ekipli && !!Scene.cur && !!Scene.cur.playing; }, kare: 0, bildir(s, dur = 3.5, ag) { this.bilgi = { s, t: 0, dur, ag }; }, // ag: internetten oynayanlarla ilgili
   // Yön tuşlarını tek eksende yollayan kollar: 0 yukarı, sonra saat yönünde; boşta -1
   sapka(v) { return !v || abs(v) > 1.05 ? -1 : round((v + 1) * 3.5) % 8; },
   // Tarayıcının tanımadığı kollar için en yaygın sıra; uymazsa oyuncu "tuşları tanıt" ile düzeltir
@@ -411,16 +411,17 @@ const Inp = {
     if (!this.harita) this.harita = Store.get('kol', {}); const m = this.harita[p.id] || (p.mapping === 'standard' ? null : this.tahmin(p)), A = p.axes, B = p.buttons; if (!m) return { b: B.map(x => x.value > .4), a: [0, 1, 2, 3].map(i => A[i] || 0) };
     return { b: m.b.map(q => q === null ? false : typeof q === 'number' ? !!B[q] && B[q].value > .4 : q[0] === 'h' ? (k => k >= 0 && (k - q[2] + 9) % 8 < 3)(this.sapka(A[q[1]])) : ((A[q[1]] || 0) - q[3]) * q[2] > .5), a: m.a.map(q => q ? clamp((A[q[0]] || 0) * q[1], -1, 1) : 0) };
   },
-  kollar() { try { return [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(g => g && g.connected && (g.mapping === 'standard' || g.buttons.length >= 8)); } catch (e) { return []; } },
+  kollar() { return [...this.yerelKollar(), ...AG.padler()]; }, // uzaktaki oyuncuların kolları da listededir (uzak: true)
+  yerelKollar() { try { return [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(g => g && g.connected && (g.mapping === 'standard' || g.buttons.length >= 8)); } catch (e) { return []; } },
   turBul(id) { return /054c|playstation|dualshock|dualsense|wireless controller/i.test(id) ? 'ps' : /057e|nintendo|pro controller/i.test(id) ? 'nin' : 'xbox'; },
   // Birden çok kol varsa en son düğmesine basılan geçerlidir
   sec() {
-    const L = this.kollar(), yeni = L.filter(g => { const s = g.buttons.map(x => x.value > .5 ? 1 : 0).join(''), o = this.izler[g.index]; this.izler[g.index] = s; return o !== undefined && o !== s && s.includes('1'); }), su = this.kol && L.find(g => g.index === this.no); return su && (yeni.includes(su) || !yeni.length) ? su : yeni[0] || L.find(g => g.mapping === 'standard') || null;
+    const L = this.yerelKollar(), yeni = L.filter(g => { const s = g.buttons.map(x => x.value > .5 ? 1 : 0).join(''), o = this.izler[g.index]; this.izler[g.index] = s; return o !== undefined && o !== s && s.includes('1'); }), su = this.kol && L.find(g => g.index === this.no); return su && (yeni.includes(su) || !yeni.length) ? su : yeni[0] || L.find(g => g.mapping === 'standard') || null;
   },
   birak() { for (const m of [KOLOYUN, KOLMENU]) for (const i in m) this.keys[m[i]] = false; for (const k of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) this.keys[k] = false; this.lmb = this.rmb = false; },
   titre(g, ms, p = this.pad, kesin) { if (!kesin && this.ortak()) { for (const q of G.players) if (q.I.pad) this.titre(g, ms, q.I.pad, true); return; } const v = p && p.vibrationActuator; if (!(kesin || this.usingPad) || !v || !v.playEffect || !Store.get('titre', true)) return; try { const r = v.playEffect('dual-rumble', { duration: ms, strongMagnitude: min(1, g), weakMagnitude: min(1, g * .7) }); if (r && r.catch) r.catch(() => { }); } catch (e) { } },
   poll() {
-    this.kare++; const p = this.sec(), kendi = this.ortak() || !!(Scene.cur && Scene.cur.kendi); if (kendi && !this.kendi) this.birak(); this.kendi = kendi; // kendi: düğmeleri klavyeye çevirme, oyuncuların kumandaları okur
+    this.kare++; AG.kare(); const p = this.sec(), kendi = this.ortak() || !!(Scene.cur && Scene.cur.kendi); if (kendi && !this.kendi) this.birak(); this.kendi = kendi; // kendi: düğmeleri klavyeye çevirme, oyuncuların kumandaları okur
     this.pad = p; if (!p) { if (this.kol) { this.kol = null; this.no = null; this.birak(); if (this.usingPad) { this.usingPad = false; if (!kendi) duraklat(); } if (!kendi) this.bildir('Oyun kolunun bağlantısı koptu!'); } return; }
     const ilk = !this.kol || this.no !== p.index, { b, a } = this.kol = this.oku(p), [x, y, rx, ry] = a, E = { l: x < -.4, r: x > .4, u: y < -.6, d: y > .6 }; b.E = E; this.no = p.index; if (this.tanit) { this.ham = p; this.padPrev = b; return; }
     if (ilk) { this.padPrev = b; this.padAim = null; this.tur = this.turBul(p.id); const bil = p.mapping === 'standard' || this.harita[p.id]; this.bildir(bil ? 'Oyun kolu bağlandı!' : 'Oyun kolu bağlandı! Tuşlar karışıksa: Nasıl Oynanır > Oyun Kolu > Tuşları Tanıt', bil ? 3 : 8); }
@@ -469,15 +470,15 @@ class Kumanda {
 }
 class Klavye extends Kumanda {
   constructor(tip) { super(tip); this.yon = 1; this.fare = false; this.elT = -9e9; this.sayi = false; this.upT = 0; this.hedef = null; }
-  get mx() { return Inp.mx; } get my() { return Inp.my; }
+  get kay() { return Inp; } get mx() { return this.kay.mx; } get my() { return this.kay.my; } // kay: tuşların geldiği yer (uzaktaki oyuncuda: 03c_ag.js)
   get oto() { return !this.fare; } // fare kullanmayanın nişanını oyun alır
   // Sağdaki oyuncuda zıplama yukarı oktur, jetpack de onunla çalışır
   down(...k) { return super.down(...k) || (this.tip === 'ok' && k.includes('Space') && !!this.keys.KeyW); }
   topla() {
-    const M = TUSMAP[this.tip], sol = this.tip === 'wasd', K = {}, H = {}, sus = Inp.kare !== this.kare + 1; this.kare = Inp.kare;
-    for (const v in M) for (const c of M[v]) { if (Inp.keys[c]) K[v] = true; if (Inp.hit[c]) { H[v] = true; if (!sol && !c.startsWith('Arrow')) this.sayi = c.startsWith('Numpad'); } } this.keys = K; if (sus) return this.tik(!!K.ates, !!K.kanca, false, false); // duraklatmadan yeni dönüldü
-    Object.assign(this.hit, H); if (sol) { const t = performance.now(); if (H.ates || H.kanca) { this.fare = false; this.elT = t; } else if (Inp.lHit || Inp.rHit || Inp.wheel || (Inp.moved && t - this.elT > 3000)) this.fare = true; this.wheel += Inp.wheel; }
-    this.tik(!!K.ates || (sol && Inp.lmb), !!K.kanca || (sol && Inp.rmb), !!H.ates || (sol && Inp.lHit), !!H.kanca || (sol && Inp.rHit));
+    const M = TUSMAP[this.uzak ? 'uzak' : this.tip], I = this.kay, sol = this.tip === 'wasd', K = {}, H = {}, sus = Inp.kare !== this.kare + 1; this.kare = Inp.kare;
+    for (const v in M) for (const c of M[v]) { if (I.keys[c]) K[v] = true; if (I.hit[c]) { H[v] = true; if (!sol && !c.startsWith('Arrow')) this.sayi = c.startsWith('Numpad'); } } this.keys = K; if (sus) return this.tik(!!K.ates, !!K.kanca, false, false); // duraklatmadan yeni dönüldü
+    Object.assign(this.hit, H); if (sol) { const t = performance.now(); if (H.ates || H.kanca) { this.fare = false; this.elT = t; } else if (I.lHit || I.rHit || I.wheel || (I.moved && t - this.elT > 3000)) this.fare = true; this.wheel += I.wheel; }
+    this.tik(!!K.ates || (sol && I.lmb), !!K.kanca || (sol && I.rmb), !!H.ates || (sol && I.lHit), !!H.kanca || (sol && I.rHit));
   }
   ad(i) { return this.tus('', i); }
   tus(k, i) { if (this.tip === 'wasd') return i === 6 ? this.fare ? 'Sağ tık' : 'Y' : i === 7 ? this.fare ? 'Sol tık' : 'H' : i === 8 ? 'TAB' : k; const q = OKAD[i]; return typeof q === 'string' ? q : this.sayi ? String(q[1]) : tusAd(q[0]); }
@@ -495,9 +496,9 @@ class Klavye extends Kumanda {
 class Kol extends Kumanda {
   constructor(no) { super('pad'); this.no = no; this.tur = 'xbox'; this.pr = null; this.bagli = true; this.pad = null; }
   // Kol koparsa oyun durur. Aynı ya da başka bir kolun düğmesine basılınca kaldığı yerden sürer
-  bul() { const L = Inp.kollar(); return L.find(g => g.index === this.no) || L.find(g => g.buttons.some(x => x.value > .5) && !G.players.some(o => o.I !== this && o.I.tip === 'pad' && o.I.no === g.index)) || null; }
+  bul() { const L = Inp.kollar(); return L.find(g => g.index === this.no) || L.find(g => this.no < 100 && g.index < 100 && g.buttons.some(x => x.value > .5) && !G.players.some(o => o.I !== this && o.I.tip === 'pad' && o.I.no === g.index)) || null; }
   topla() {
-    const p = this.pad = this.bul(); if (!p) { this.keys = {}; this.lmb = this.rmb = false; this.pr = null; if (this.bagli) { this.bagli = false; Inp.bildir(`${this.sira + 1}. oyuncunun kolu görünmüyor. Kolun bir düğmesine bas!`, 6); duraklat(); } return; } this.bagli = true; this.no = p.index; this.tur = Inp.turBul(p.id);
+    const p = this.pad = this.bul(); if (!p) { this.keys = {}; this.lmb = this.rmb = false; this.pr = null; if (this.bagli) { this.bagli = false; if (this.no < 100) Inp.bildir(`${this.sira + 1}. oyuncunun kolu görünmüyor. Kolun bir düğmesine bas!`, 6); duraklat(); } return; } this.bagli = true; this.no = p.index; this.tur = Inp.turBul(p.id);
     const { b, a } = Inp.oku(p), [x, y, rx, ry] = a, E = { l: x < -.4, r: x > .4, u: y < -.6, d: y > .6 }, pr = Inp.kare === this.kare + 1 && this.pr || b; b.E = E; this.pr = b; this.kare = Inp.kare; const on = i => b[i] && !pr[i], K = {}, H = this.hit;
     for (const i in KOLOYUN) { const k = KOLOYUN[i]; if (b[i]) K[k] = true; if (on(i)) { if (k === 'Escape') Inp.hit.Escape = true; else if (k === 'KeyM') Inp.hit.Tab = true; else H[k] = true; } }
     for (const [q, k] of [['l', 'ArrowLeft'], ['r', 'ArrowRight'], ['u', 'ArrowUp'], ['d', 'ArrowDown']]) if (E[q]) { K[k] = true; if (!pr.E[q] && q !== 'u') H[k] = true; } this.keys = K; if (on(4)) this.wheel--; if (on(5)) this.wheel++; this.tik(!!b[7], !!b[6], !!on(7), !!on(6));
@@ -506,13 +507,132 @@ class Kol extends Kumanda {
   ad(i) { return KOLAD[this.tur][i]; }
   tus(k, i) { return this.ad(i); }
 }
-const kumandaYap = e => e.c === 'pad' ? new Kol(e.no) : new Klavye(e.c);
+const kumandaYap = e => e.c === 'pad' ? new Kol(e.no) : e.c === 'uzak' ? new UzakKlavye(e.no) : new Klavye(e.c);
 // Kumandaların tuş listesi: katılma ekranı ve duraklatma
 function tusListe(c, ad = i => KOLAD.xbox[i]) {
   if (c === 'pad') return [['Sol çubuk', 'Yürü, tırman'], [ad(0), 'Zıpla'], [ad(7), 'Ateş et'], [ad(6), 'Kanca at'], [ad(1), 'Yakın dövüş'], [ad(3), 'Özel güç'], [ad(2), 'Aç, satın al, geç'], [`${ad(4)}  ${ad(5)}`, 'Silah değiştir'], ['Yön tuşları', 'Arkadaş çağır'], [ad(11), 'Dev & Minik'], [ad(10), 'Sonic Nergis']];
-  if (c === 'wasd') return [['A  D', 'Yürü'], ['W', 'Zıpla'], ['H  /  Sol tık', 'Ateş et'], ['Y  /  Sağ tık', 'Kanca at'], ['F', 'Yakın dövüş'], ['G', 'Özel güç'], ['E', 'Aç, satın al, geç'], ['Q', 'Silah değiştir'], ['Z  X  C  V', 'Arkadaş çağır'], ['B', 'Dev & Minik'], ['N', 'Sonic Nergis']];
+  if (c === 'wasd' || c === 'uzak') return [['A  D', 'Yürü'], ['W', 'Zıpla'], ['H  /  Sol tık', 'Ateş et'], ['Y  /  Sağ tık', 'Kanca at'], ['F', 'Yakın dövüş'], ['G', 'Özel güç'], ['E', 'Aç, satın al, geç'], ['Q', 'Silah değiştir'], ['Z  X  C  V', 'Arkadaş çağır'], ['B', 'Dev & Minik'], ['N', 'Sonic Nergis']];
   const k = i => `${tusAd(OKAD[i][0])}  /  ${OKAD[i][1]}`; return [['←  →', 'Yürü'], ['↑', 'Zıpla'], [k(7), 'Ateş et'], [k(6), 'Kanca at'], [k(1), 'Yakın dövüş'], [k(3), 'Özel güç'], [k(2), 'Aç, satın al, geç'], [k(4), 'Silah değiştir'], [k(12), 'Arkadaş çağır'], [k(11), 'Dev & Minik'], [k(10), 'Sonic Nergis']];
 }
+
+// ===== 03c_ag.js =====
+// İnternetten oynama. Oyunu odayı kuranın bilgisayarı ("ev") çalıştırır, ekranını ve sesini misafire canlı yollar (WebRTC). Misafirden yalnızca tuşları, faresi ve kolu gelir.
+// Bu yüzden oyunun kalanı misafiri aynı bilgisayardaki bir oyuncu gibi görür: klavyesi UzakKlavye, kolu Inp.kollar() içinde sırası 100 ve üstü olan bir koldur
+// İki tarayıcıyı birbirine tanıtan sunucu: sunucu/oda.mjs. Ekranlar: 17e_oda.js
+const AGTUS = ['KeyA', 'KeyD', 'KeyW', 'KeyS', 'Space', 'KeyF', 'KeyG', 'KeyE', 'KeyQ', 'KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB', 'KeyN', 'KeyH', 'KeyY', 'ShiftLeft', 'Tab', 'Enter', 'Backspace', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Minus', 'Equal', ...[...'1234567890'].map(n => 'Digit' + n), 'M0', 'M2'], AGM0 = AGTUS.length - 2;
+const AGUZAK = 2, AGK = 17; // en çok misafir, kol düğmesi sayısı
+const bosGirdi = () => ({ keys: {}, hit: {}, lmb: false, rmb: false, lHit: false, rHit: false, wheel: 0, mx: 640, my: 360, moved: false });
+const SAY = n => String.fromCharCode(48 + n % 64), SAYF = (a, b, i) => (a.charCodeAt(i) - b.charCodeAt(i) + 64) % 64; // basış sayaçları: paket kaybolsa da kısa bir basış kaçmaz
+const AG = {
+  URL: 'https://emir-kayip-zil.emrekizilkaya.com/api/oda', rol: null, kod: '', sir: '', buz: [], durum: 'bos', msg: '', M: [], akis: null, nesil: 0, islenen: new Set(),
+  async istek(b, son) {
+    const c = new AbortController(), z = setTimeout(() => c.abort(), 9000);
+    try { const r = await fetch(this.URL, { method: 'POST', body: JSON.stringify(b), signal: c.signal, keepalive: !!son }), j = await r.json(); if (!r.ok) { const e = new Error(j.hata || 'Bir şeyler ters gitti.'); e.kod = r.status; throw e; } return j; }
+    catch (e) { if (!e.kod) e = new Error('İnternete bağlanılamadı. Bağlantını kontrol et.'); throw e; } finally { clearTimeout(z); }
+  },
+  destek() { return typeof RTCPeerConnection === 'function'; },
+  // Bütün bağlantı adaylarını toplayıp tek seferde yollarız: sunucuya iki istek yeter
+  adaylar(pc) { return new Promise(r => { if (pc.iceGatheringState === 'complete') return r(); const z = setTimeout(r, 3000); pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(z); r(); } }); }); },
+  // ---- Odayı kuran ----
+  async odaKur() {
+    if (this.rol === 'ev') return; this.birak(); const n = ++this.nesil; this.rol = 'ev'; this.durum = 'kuruluyor'; this.msg = ''; if (!this.destek() || !canvas.captureStream) { this.rol = null; this.durum = 'hata'; this.msg = 'Bu tarayıcı desteklemiyor. Chrome ya da Edge ile dene.'; return; }
+    try { const j = await this.istek({ is: 'kur' }); if (n !== this.nesil) return; Object.assign(this, { kod: j.kod, sir: j.sir, buz: j.buz, durum: 'acik' }); Snd.play('chest'); this.dongu(n); } catch (e) { if (n === this.nesil) { this.rol = null; this.durum = 'hata'; this.msg = e.message; Snd.play('no'); } }
+  },
+  // Oyunun ekranı ve sesi
+  yayin() {
+    if (!this.akis) { this.akis = canvas.captureStream(60); const v = this.akis.getVideoTracks()[0]; if (v) v.contentHint = 'motion'; } Snd.init();
+    if (Snd.ctx && !this.akis.getAudioTracks().length) { const d = Snd.ctx.createMediaStreamDestination(); Snd.son.connect(d); this.akis.addTrack(d.stream.getAudioTracks()[0]); } return this.akis;
+  },
+  // Bekleyen misafirlere bakar. Oda doluysa gelene bunu söyler
+  async dongu(n) {
+    let bek = 1500, son = performance.now(); while (n === this.nesil && this.rol === 'ev') {
+      const kopuk = this.M.some(m => !m.acik), dolu = this.M.filter(m => m.acik).length >= AGUZAK; bek = !kopuk && (dolu || (Scene.cur && Scene.cur.playing)) ? 5000 : performance.now() - son < 3 * 60e3 ? 1500 : 4000; /* uzun süre kimse gelmezse seyrek sorar */ try { const j = await this.istek({ is: 'sor', kod: this.kod, sir: this.sir }); if (n !== this.nesil) return; if (j.L.length || kopuk) son = performance.now(); for (const o of j.L) this.cevapla(o, n).catch(e => console.warn('oda', e)); } catch (e) { if (e.kod === 404 && n === this.nesil) { this.birak(); this.durum = 'hata'; this.msg = 'Odanın süresi doldu. Yeni bir oda kur.'; return; } }
+      await new Promise(r => setTimeout(r, bek));
+    }
+  },
+  async cevapla(o, n) {
+    if (typeof o.teklif !== 'string' || typeof o.kim !== 'string' || this.islenen.has(o.id)) return; this.islenen.add(o.id); let m = this.M.find(m => m.kim === o.kim) || this.M.find(m => !m.acik && !m.pc); // düşen misafirin yerine aynı kişi ya da yeni gelen geçer
+    if (!m) { if (this.M.length >= AGUZAK) return void await this.istek({ is: 'yanitla', kod: this.kod, sir: this.sir, id: o.id, yanit: 'dolu' }); m = { no: [0, 1].find(i => !this.M.some(q => q.no === i)) }; this.M.push(m); }
+    if (m.pc) this.kes(m); const pc = new RTCPeerConnection({ iceServers: this.buz }); Object.assign(m, { kim: o.kim, pc, acik: false, n: -1, ham: null, sayac: null, son: performance.now(), girdi: bosGirdi(), pad: null, haber: null });
+    pc.ondatachannel = e => { const k = e.channel; if (k.label === 'haber') { m.haber = k; k.onopen = () => this.durumYolla(true); return; } k.onmessage = q => { if (m.pc === pc) this.oku(m, q.data); }; k.onopen = () => { if (m.pc !== pc) return; m.acik = true; m.son = performance.now(); m.geldi = true; Snd.play('summon'); Inp.bildir(`${m.no + 1}. misafir bağlandı!`, 3, true); this.kalite(m); }; k.onclose = () => { if (m.pc === pc) this.dustu(m); }; };
+    pc.onconnectionstatechange = () => { if (m.pc === pc && pc.connectionState === 'failed') this.dustu(m); };
+    try {
+      // Müzik için stereo ve daha yüksek ses kalitesi istenir
+      await pc.setRemoteDescription({ type: 'offer', sdp: o.teklif.replace(/useinbandfec=1/g, 'useinbandfec=1;stereo=1;maxaveragebitrate=128000') }); const A = this.yayin(); for (const t of A.getTracks()) pc.addTrack(t, A); await pc.setLocalDescription(await pc.createAnswer()); await this.adaylar(pc); if (n !== this.nesil || m.pc !== pc) return pc.close();
+      await this.istek({ is: 'yanitla', kod: this.kod, sir: this.sir, id: o.id, yanit: pc.localDescription.sdp });
+    } catch (e) { if (m.pc === pc) this.dustu(m, true); throw e; } setTimeout(() => { if (m.pc === pc && !m.acik) this.dustu(m, true); }, 25000);
+  },
+  // Görüntü en çok 720 satır yollanır: akıcılık keskinlikten önemli
+  kalite(m) { for (const s of m.pc.getSenders()) if (s.track && s.track.kind === 'video') { const p = s.getParameters(); if (!p.encodings || !p.encodings.length) return; m.satir = canvas.height; Object.assign(p.encodings[0], { maxBitrate: 8e6, maxFramerate: 60, scaleResolutionDownBy: max(1, canvas.height / 720) }); p.degradationPreference = 'maintain-framerate'; s.setParameters(p).catch(() => { }); } },
+  kes(m) { const pc = m.pc; m.pc = null; m.acik = false; m.haber = null; m.pad = null; m.ham = null; m.girdi = bosGirdi(); if (pc) try { pc.close(); } catch (e) { } },
+  dustu(m, sessiz) { const vardi = m.acik; this.kes(m); if (!m.geldi) this.M.splice(this.M.indexOf(m), 1); if (vardi && !sessiz) { Snd.play('no'); Inp.bildir(`${m.no + 1}. misafirin bağlantısı koptu. Aynı kodla geri dönebilir.`, 6, true); } },
+  at(no) { const m = this.M.find(m => m.no === no); if (!m) return; if (m.haber && m.haber.readyState === 'open') try { m.haber.send('{"at":1}'); } catch (e) { } const pc = m.pc; m.pc = null; m.acik = false; this.M.splice(this.M.indexOf(m), 1); if (pc) setTimeout(() => pc.close(), 300); },
+  // Misafirin yolladığı paket. Dışarıdan geldiği için her alanı denetlenir
+  oku(m, s) {
+    if (typeof s !== 'string' || s.length > 400) return; let p; try { p = JSON.parse(s); } catch (e) { return; } if (!Array.isArray(p)) return; const [n, k, c, x, y, w, q] = p, L = AGTUS.length, sy = [n, x, y, w]; if (!sy.every(Number.isFinite) || n <= m.n || typeof k !== 'string' || typeof c !== 'string' || k.length !== L || c.length !== L || !/^[01]+$/.test(k) || !/^[0-o]+$/.test(c)) return;
+    const kol = Array.isArray(q) && typeof q[0] === 'string' && typeof q[1] === 'string' && q[0].length === AGK && q[1].length === AGK && /^[01]+$/.test(q[0]) && /^[0-o]+$/.test(q[1]) && Array.isArray(q[2]) && q[2].length === 4 && q[2].every(Number.isFinite) ? { b: q[0], c: q[1], a: q[2].map(v => clamp(v, -1, 1)), t: ['xbox', 'ps', 'nin'].includes(q[3]) ? q[3] : 'xbox' } : null;
+    m.n = n; m.son = performance.now(); m.ham = { k, c, x: clamp(x, 0, 1), y: clamp(y, 0, 1), w: clamp(w | 0, -1e6, 1e6), kol };
+  },
+  // Her karenin başında: gelen son paket misafirin tuşlarına ve koluna çevrilir
+  kare() {
+    if (this.rol !== 'ev') return; const t = performance.now(); if (t - (this.sonD || 0) > 500) this.durumYolla(); for (const m of [...this.M]) {
+      if (m.acik && t - m.son > 6000) { this.dustu(m); continue; } const g = m.girdi, h = m.ham; g.hit = {}; g.lHit = g.rHit = g.moved = false; g.wheel = 0; if (!m.acik || !h || t - m.son > 800) { g.keys = {}; g.lmb = g.rmb = false; if (!m.acik || !h) m.pad = null; else if (m.pad) m.pad.buttons.forEach(b => { b.value = 0; b.pressed = false; }); continue; } if (m.satir && m.satir !== canvas.height) this.kalite(m);
+      const o = m.sayac || h, K = {}, bas = i => h.k[i] === '1' || SAYF(h.c, o.c, i) > 0, vur = i => SAYF(h.c, o.c, i) > 0; for (let i = 0; i < AGM0; i++) { if (bas(i)) K[AGTUS[i]] = true; if (vur(i)) g.hit[AGTUS[i]] = true; } g.keys = K; g.lmb = bas(AGM0); g.rmb = bas(AGM0 + 1); g.lHit = vur(AGM0); g.rHit = vur(AGM0 + 1); g.wheel = clamp(h.w - o.w, -5, 5);
+      const x = h.x * View.w, y = h.y * View.h; g.moved = !!m.sayac && (abs(h.x - o.x) > .002 || abs(h.y - o.y) > .002); g.mx = x; g.my = y;
+      if (h.kol) { const c0 = o.kol ? o.kol.c : h.kol.c; m.pad = { uzak: true, index: 100 + m.no, id: 'Uzak ' + { xbox: 'xbox', ps: 'playstation', nin: 'nintendo' }[h.kol.t], mapping: 'standard', connected: true, axes: h.kol.a, buttons: [...h.kol.b].map((b, i) => { const v = b === '1' || SAYF(h.kol.c, c0, i) > 0; return { value: v ? 1 : 0, pressed: v }; }) }; } else m.pad = null; m.sayac = h;
+    }
+  },
+  padler() { return this.M.filter(m => m.acik && m.pad).map(m => m.pad); }, bul(no) { return this.M.find(m => m.no === no && m.acik) || null; }, girdi(no) { const m = this.bul(no); return m ? m.girdi : bosGirdi(); },
+  // e: oyuncunun kumandası { c, no }. Uzaktaki oyuncunun kolu çıkarsa klavyesi devralır, kolunun düğmesine basınca kola döner. Değiştiyse true
+  cihaz(e) {
+    const no = e.c === 'uzak' ? e.no : e.c === 'pad' ? e.no - 100 : -1, m = no >= 0 && this.bul(no); if (!m || !m.ham) return false;
+    if (e.c === 'pad' ? m.pad : !m.pad || !m.pad.buttons.some(b => b.pressed)) return false; Object.assign(e, e.c === 'pad' ? { c: 'uzak', no } : { c: 'pad', no: 100 + no }); return true;
+  },
+  // Misafir ekranının bilmesi gerekenler: oyun mu, menü mü, pencere gizli mi
+  durumYolla() { this.sonD = performance.now(); const s = JSON.stringify({ oyun: !!(Scene.cur && Scene.cur.playing), gizli: document.hidden }); for (const m of this.M) if (m.haber && m.haber.readyState === 'open') try { m.haber.send(s); } catch (e) { } },
+  // ---- Misafir ----
+  get kim() { if (!this._kim) { let k = null; try { k = sessionStorage.getItem('agkim'); if (!k) sessionStorage.setItem('agkim', k = oyunNo()); } catch (e) { } this._kim = k || oyunNo(); } return this._kim; },
+  async katil(kod) {
+    this.birak(); const n = ++this.nesil, eski = () => n !== this.nesil; Object.assign(this, { rol: 'misafir', kod, durum: 'bagla', msg: 'Oda aranıyor...', ev: { oyun: false, gizli: false }, say: new Array(AGTUS.length).fill(0), ks: new Array(AGK).fill(0), kp: [], cark: 0, sira: 0 }); if (!this.destek()) { this.durum = 'hata'; this.msg = 'Bu tarayıcı desteklemiyor. Chrome ya da Edge ile dene.'; return; }
+    try {
+      const { buz } = await this.istek({ is: 'bak', kod }); if (eski()) return; const pc = this.pc = new RTCPeerConnection({ iceServers: buz }), v = this.video = document.createElement('video'), S = new MediaStream(); v.autoplay = v.playsInline = true; v.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none;z-index:-1'; document.body.appendChild(v); v.srcObject = S;
+      this.kanal = pc.createDataChannel('tus', { ordered: false, maxRetransmits: 0 }); const h = pc.createDataChannel('haber'); h.onmessage = e => { if (eski()) return; let j; try { j = JSON.parse(e.data); } catch (x) { return; } if (j.at || j.bitti) { this.birak(); this.durum = 'hata'; this.msg = j.at ? 'Oda sahibi seni odadan çıkardı.' : 'Oda kapandı. Arkadaşın oyundan çıktı.'; } else this.ev = { oyun: !!j.oyun, gizli: !!j.gizli }; };
+      pc.ontrack = e => { S.addTrack(e.track); for (const [k, x] of [['jitterBufferTarget', 0], ['playoutDelayHint', 0]]) try { if (k in e.receiver) e.receiver[k] = x; } catch (q) { } v.play().catch(() => { }); }; const koptu = () => { if (!eski() && this.durum !== 'hata') this.koptu(n); }; this.kanal.onopen = () => { if (!eski()) { this.durum = 'oyunda'; this.msg = ''; this.dene = 0; } }; this.kanal.onclose = koptu; pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') koptu(); };
+      pc.addTransceiver('video', { direction: 'recvonly' }); pc.addTransceiver('audio', { direction: 'recvonly' }); await pc.setLocalDescription(await pc.createOffer()); await this.adaylar(pc); if (eski()) return; const { id } = await this.istek({ is: 'gel', kod, kim: this.kim, teklif: pc.localDescription.sdp }); if (eski()) return; this.msg = 'Oda bulundu, arkadaşına bağlanılıyor...';
+      for (let i = 0; i < 40; i++) { await new Promise(r => setTimeout(r, i < 20 ? 700 : 1500)); if (eski()) return; const { yanit } = await this.istek({ is: 'al', kod, id }); if (eski()) return; if (!yanit) continue; if (yanit === 'dolu') { this.birak(); this.durum = 'hata'; this.msg = 'Oda dolu. Bir odaya en çok iki kişi uzaktan katılabilir.'; return; }
+        await pc.setRemoteDescription({ type: 'answer', sdp: yanit }); setTimeout(() => { if (!eski() && this.durum === 'bagla') { this.birak(); this.durum = 'hata'; this.msg = 'İki bilgisayar birbirine ulaşamadı. İnternet ağlarından biri izin vermiyor olabilir. Telefonun internetini paylaşarak dene.'; } }, 20000); return; }
+      throw new Error('Oda sahibi cevap vermedi. Oyun penceresi açık mı?');
+    } catch (e) { if (!eski()) { this.birak(); this.durum = 'hata'; this.msg = e.message || String(e); } }
+  },
+  // Bağlantı giderse aynı kodla kendiliğinden yeniden dener
+  koptu() { const d = (this.dene || 0) + 1, kod = this.kod; this.birak(); if (d > 4) { this.durum = 'hata'; this.msg = 'Bağlantı koptu.'; this.dene = 0; return; } this.dene = d; const n = this.nesil; this.rol = 'misafir'; this.kod = kod; this.durum = 'bagla'; this.msg = 'Bağlantı koptu, yeniden bağlanılıyor...'; setTimeout(() => { if (n === this.nesil) this.katil(kod); }, 1200); },
+  // Misafirin tuşları her karede yollanır. sus: menüdeyken hiçbir tuş gitmez
+  yolla(x, y, sus) {
+    const k = this.kanal, s = this.say; if (!k || k.readyState !== 'open') return; const bas = AGTUS.map((c, i) => { const b = sus ? false : i === AGM0 ? Inp.lmb : i > AGM0 ? Inp.rmb : !!Inp.keys[c], v = sus ? false : i === AGM0 ? Inp.lHit : i > AGM0 ? Inp.rHit : !!Inp.hit[c]; if (v) s[i]++; return b ? '1' : '0'; }).join(''); if (!sus) this.cark += Inp.wheel;
+    let kol = null; if (Inp.kol) { const { b, a } = Inp.kol, B = Array.from({ length: AGK }, (_, i) => !sus && !!b[i] && !(i === 9 && this.ev.oyun)); B.forEach((v, i) => { if (v && !this.kp[i]) this.ks[i]++; }); this.kp = B; kol = [B.map(v => v ? '1' : '0').join(''), this.ks.map(SAY).join(''), a.map(v => sus ? 0 : +v.toFixed(2)), Inp.tur]; } // oyunda START misafirin kendi menüsünü açar
+    if (k.bufferedAmount > 4000) return; try { k.send(JSON.stringify([++this.sira, bas, s.map(SAY).join(''), +clamp(x, 0, 1).toFixed(4), +clamp(y, 0, 1).toFixed(4), this.cark, kol])); } catch (e) { }
+  },
+  async gecikme() { if (!this.pc) return null; try { for (const s of (await this.pc.getStats()).values()) if (s.type === 'candidate-pair' && s.nominated && s.currentRoundTripTime !== undefined) return round(s.currentRoundTripTime * 1000); } catch (e) { } return null; },
+  // Odadan ya da bağlantıdan çıkar. Oda sahibi çıkarsa oda kapanır
+  birak(son) {
+    this.nesil++; if (this.rol === 'ev') { for (const m of this.M) { if (m.haber && m.haber.readyState === 'open') try { m.haber.send('{"bitti":1}'); } catch (e) { } const pc = m.pc; if (pc) if (son) pc.close(); else setTimeout(() => pc.close(), 300); } this.M = []; if (this.kod && this.sir) this.istek({ is: 'kapat', kod: this.kod, sir: this.sir }, son).catch(() => { }); }
+    if (this.pc) { const pc = this.pc; this.pc = null; pc.close(); } if (this.video) { this.video.srcObject = null; this.video.remove(); this.video = null; } this.kanal = null; Object.assign(this, { rol: null, kod: '', sir: '', durum: 'bos', msg: '' });
+  }
+};
+addEventListener('pagehide', () => { if (AG.rol) AG.birak(true); });
+document.addEventListener('visibilitychange', () => { if (AG.rol === 'ev') AG.durumYolla(); });
+addEventListener('blur', () => { if (AG.rol === 'misafir') AG.yolla(.5, .5, true); });
+// Uzaktaki oyuncunun klavyesi: bütün klavye onun olduğu için hem WASD hem yön tuşları çalışır, isterse fareyle nişan alır
+TUSMAP.uzak = { ...TUSMAP.wasd, KeyA: ['KeyA', 'ArrowLeft'], KeyD: ['KeyD', 'ArrowRight'], KeyW: ['KeyW', 'ArrowUp'], KeyS: ['KeyS', 'ArrowDown'] }; CIHAZ.uzak = 'UZAKTAN, KLAVYE';
+class UzakKlavye extends Klavye {
+  constructor(no) { super('wasd'); this.uzak = true; this.no = no; this.bagli = true; }
+  get kay() { return AG.girdi(this.no); }
+  topla() {
+    if (!AG.bul(this.no)) { this.keys = {}; this.lmb = this.rmb = false; if (this.bagli) { this.bagli = false; duraklat(); } return; } this.bagli = true; if (this.kay.hit.Tab) Inp.hit.Tab = true; super.topla();
+  }
+}
+// Kumandanın ekrandaki adı. Sırası 100 ve üstü olan kol uzaktadır
+const cihazAd = (c, no) => c === 'pad' && no >= 100 ? 'UZAKTAN, OYUN KOLU' : CIHAZ[c];
 
 // ===== 04_terrain.js =====
 // Yıkılabilir arazi: 2px hücreli maske + tek büyük tuval
@@ -2752,12 +2872,12 @@ const HUD = {
   // Oyun kolu: bağlandı/koptu bildirimi, menüde düğme ipuçları
   kol(g, dt) {
     const q = Inp.bilgi, s = Scene.cur; if (Inp.usingPad && s && !s.playing && !Inp.tanit && !Inp.test && !(s instanceof IntroScene) && !(s instanceof LoadScene)) { const S = s.ipucu || [[0, 'seç'], [1, 'geri'], [2, 'ses'], [3, 'tam ekran']]; let x = 16; for (const [i, n] of S) { g.font = F_B(15); const w = max(26, g.measureText(Inp.ad(i)).width + 14); rr(g, x, 14, w, 24, 7); fs(g, '#fff', INK, 2.5); txt(g, Inp.ad(i), x + w / 2, 27, { size: 15, fill: INK, stroke: null }); g.font = F_B(15); const e = g.measureText(n).width; txt(g, n, x + w + 6, 27, { size: 15, align: 'left' }); x += w + e + 20; } }
-    if (!q) return; q.t += dt; if (q.t > q.dur || (s && s.kendi && q.dur < 4)) { Inp.bilgi = null; return; } const a = min(1, q.t * 5, (q.dur - q.t) * 3); g.save(); g.globalAlpha = a; g.font = F_B(19); const w = g.measureText(q.s).width + 76, x = View.w / 2, y = View.h - 150; rr(g, x - w / 2, y - 23, w, 46, 14); fs(g, 'rgba(27,18,34,.94)', '#6fd3ff', 3); kolSimge(g, x - w / 2 + 32, y, .5); txt(g, q.s, x + 22, y + 1, { size: 19 }); g.restore();
+    if (!q) return; q.t += dt; if (q.t > q.dur || (s && s.kendi && q.dur < 4 && !q.ag)) { Inp.bilgi = null; return; } const a = min(1, q.t * 5, (q.dur - q.t) * 3); g.save(); g.globalAlpha = a; g.font = F_B(19); const w = g.measureText(q.s).width + 76, x = View.w / 2, y = View.h - 150; rr(g, x - w / 2, y - 23, w, 46, 14); fs(g, 'rgba(27,18,34,.94)', '#6fd3ff', 3); if (q.ag) { const X = x - w / 2 + 32; for (const [c, b] of [[INK, 5.5], ['#6fd3ff', 2.6]]) { g.strokeStyle = c; g.lineWidth = b; circ(g, X, y, 13); g.stroke(); ell(g, X, y, 5.5, 13); g.stroke(); g.beginPath(); g.moveTo(X - 13, y); g.lineTo(X + 13, y); g.stroke(); } } else kolSimge(g, x - w / 2 + 32, y, .5); txt(g, q.s, x + 22, y + 1, { size: 19 }); g.restore();
   },
   cursor(g) {
     if (Inp.ortak()) return this.ekipNisan(g);
     if (Inp.usingPad) { const s = Scene.cur, p = G && G.player; if (!s || !s.playing || !p || p.dead || p.solo > 0 || this.big || G.cine > 0 || G.over || G.trans) return; const c = G.cam, x = (p.x - c.x) * c.z, y = (p.y - 33 * p.sc - c.y) * c.z, a = p.aim; g.save(); for (let i = 0; i < 3; i++) { g.globalAlpha = .35 + i * .15; circ(g, x + cos(a) * (72 + i * 24), y + sin(a) * (72 + i * 24), 2.6); fs(g, '#fff', INK, 2); } g.globalAlpha = 1; g.translate(x + cos(a) * 150, y + sin(a) * 150); circ(g, 0, 0, 11); g.strokeStyle = INK; g.lineWidth = 6; g.stroke(); g.strokeStyle = '#fff'; g.lineWidth = 2.8; g.stroke(); circ(g, 0, 0, 2.4); g.fillStyle = '#ff4a4a'; g.fill(); g.restore(); return; }
-    if (G && G.cutin && G.cutin.id === 'rock' && Scene.cur.playing) return; const x = Inp.mx, y = Inp.my; g.save(); g.translate(x, y); if (Scene.cur && Scene.cur.playing) { for (const [c, w] of [[INK, 6], ['#fff', 2.8]]) { g.strokeStyle = c; g.lineWidth = w; circ(g, 0, 0, 11); g.stroke(); g.beginPath(); for (let i = 0; i < 4; i++) { const a = i * PI / 2; g.moveTo(cos(a) * 7, sin(a) * 7); g.lineTo(cos(a) * 17, sin(a) * 17); } g.stroke(); } circ(g, 0, 0, 2); g.fillStyle = '#ff4a4a'; g.fill(); } else { poly(g, [0, 0, 0, 24, 6, 18, 11, 28, 16, 26, 11, 16, 19, 16]); fs(g, '#fff', INK, 3); } g.restore(); }
+    if (G && G.cutin && G.cutin.id === 'rock' && Scene.cur.playing) return; const x = Inp.mx, y = Inp.my; g.save(); g.translate(x, y); if (Scene.cur && (Scene.cur.playing || Scene.cur.nisan)) { for (const [c, w] of [[INK, 6], ['#fff', 2.8]]) { g.strokeStyle = c; g.lineWidth = w; circ(g, 0, 0, 11); g.stroke(); g.beginPath(); for (let i = 0; i < 4; i++) { const a = i * PI / 2; g.moveTo(cos(a) * 7, sin(a) * 7); g.lineTo(cos(a) * 17, sin(a) * 17); } g.stroke(); } circ(g, 0, 0, 2); g.fillStyle = '#ff4a4a'; g.fill(); } else { poly(g, [0, 0, 0, 24, 6, 18, 11, 28, 16, 26, 11, 16, 19, 16]); fs(g, '#fff', INK, 3); } g.restore(); }
 };
 
 // ===== 16b_ekiphud.js =====
@@ -2770,8 +2890,8 @@ Object.assign(HUD, {
     const A = P[0], yh = 28; let x = 26; for (let i = 0; i < min(A.lives, 6); i++) { drawHeart(g, x, yh, .95); x += 26; } if (A.lives > 6) { txt(g, '+' + (A.lives - 6), x + 4, yh, { size: 16 }); x += 34; } if (!A.lives) { txt(g, 'HAK KALMADI!', x - 10, yh, { size: 16, fill: '#ff9a8a', align: 'left' }); x += 122; } x += 10; circ(g, x, yh, 11); fs(g, '#ffc53a'); circ(g, x, yh, 6.5); fs(g, '#ffe07a', '#d98a1f', 1.5); txt(g, A.gold, x + 19, yh + 1, { size: 25, align: 'left', title: 1, fill: '#ffe04a' });
     // arkadaşlar ve ortak güçler: üstlerinde onları çağıran tuşlar
     const O = oynanan(), kim = G.siradakiKim(), T = P.map(p => p.I); let hx = 34; const yuva = (col, cd, CD, act, kalan, lab, ciz) => { const y = 82, rdy = cd <= 0; circ(g, hx, y, 23 + (rdy ? sin(t * 4 + hx) : 0)); fs(g, rdy ? col : act ? '#fff' : '#5a5068', INK, 3.5); g.save(); circ(g, hx, y, 21.5); g.clip(); ciz(hx, y, !rdy && !act ? 'gray' : null); g.restore(); if (act) { g.strokeStyle = col; g.lineWidth = 5; g.beginPath(); g.arc(hx, y, 23, -PI / 2, -PI / 2 + clamp(kalan, 0, 1) * TAU); g.stroke(); } else if (!rdy) { g.fillStyle = 'rgba(10,5,18,.6)'; g.beginPath(); g.moveTo(hx, y); g.arc(hx, y, 21, -PI / 2, -PI / 2 + min(1, cd / CD) * TAU); g.fill(); txt(g, ceil(cd), hx, y + 1, { size: 19, title: 1 }); } if (rdy && lab.length) { const s = lab.join(' '); g.font = F_B(12); const lw = g.measureText(s).width + 9; rr(g, hx - lw / 2, y + 16, lw, 17, 5); fs(g, '#fff', INK, 2); txt(g, s, hx, y + 25.5, { size: 12, fill: INK, stroke: null }); } hx += 58; };
-    takim().forEach((id, i) => { if (!id) return; const f = FRIENDS[id], a = G.allies.find(q => q.id === id); yuva(f.col, A.friends[id], f.cd, a, a && a.life / a.max, T.map(I => I.tip === 'wasd' ? TAKIM_TUS[i] : I.tip === 'pad' ? '←↑→↓'[i] : id === kim ? I.ad(12) : '').filter(Boolean), (x, y, v) => drawHead(g, id, x, y + 23, 42, 1, 0, v)); });
-    const kal = f => max(...P.map(f)); yuva(DEV.col, A.devCd, DEV.cd, kal(p => p.mini || p.big) > 0, kal(p => p.mini || p.big) / DEV.dur, T.map(I => I.tus('B', 11)), (x, y, v) => { drawHead(g, 'yagiz', x - 5, y + 27, 47, 1, 0, v); drawHead(g, O.find(id => id !== 'yagiz'), x + 13, y + 18, 18, -1, 0, v); }); if (!O.includes('nergis')) yuva(SONIC.col, A.turboCd, SONIC.cd, kal(p => p.turbo) > 0, kal(p => p.turbo) / SONIC.dur, T.map(I => I.tus('N', 10)), (x, y, v) => { if (!v) { g.fillStyle = '#1f55c8'; g.fillRect(x - 24, y - 24, 48, 48); g.fillStyle = 'rgba(255,255,255,.75)'; for (let i = 0; i < 4; i++) g.fillRect(x - 30 + ((i * 29 + t * 130) % 62), y - 15 + i * 9, 15, 2.5); } drawHead(g, 'nergis', x, y + 23, 42, 1, .12, v); });
+    takim().forEach((id, i) => { if (!id) return; const f = FRIENDS[id], a = G.allies.find(q => q.id === id); yuva(f.col, A.friends[id], f.cd, a, a && a.life / a.max, T.map(I => I.tip === 'wasd' ? TAKIM_TUS[i] : I.tip === 'pad' ? '←↑→↓'[i] : id === kim ? I.ad(12) : '').filter((k, n, L) => k && L.indexOf(k) === n), (x, y, v) => drawHead(g, id, x, y + 23, 42, 1, 0, v)); });
+    const kal = f => max(...P.map(f)); yuva(DEV.col, A.devCd, DEV.cd, kal(p => p.mini || p.big) > 0, kal(p => p.mini || p.big) / DEV.dur, [...new Set(T.map(I => I.tus('B', 11)))], (x, y, v) => { drawHead(g, 'yagiz', x - 5, y + 27, 47, 1, 0, v); drawHead(g, O.find(id => id !== 'yagiz'), x + 13, y + 18, 18, -1, 0, v); }); if (!O.includes('nergis')) yuva(SONIC.col, A.turboCd, SONIC.cd, kal(p => p.turbo) > 0, kal(p => p.turbo) / SONIC.dur, [...new Set(T.map(I => I.tus('N', 10)))], (x, y, v) => { if (!v) { g.fillStyle = '#1f55c8'; g.fillRect(x - 24, y - 24, 48, 48); g.fillStyle = 'rgba(255,255,255,.75)'; for (let i = 0; i < 4; i++) g.fillRect(x - 30 + ((i * 29 + t * 130) % 62), y - 15 + i * 9, 15, 2.5); } drawHead(g, 'nergis', x, y + 23, 42, 1, .12, v); });
     // ekran dışında kalanı gösteren ok
     const c = G.cam; for (const p of P) { if (p.dead || p.uzakT < .15) continue; const sx = (p.x - c.x) * c.z, sy = (p.y - 34 - c.y) * c.z, x = clamp(sx, 90, W - 90), y = clamp(sy, 150, H - 150), a = atan2(sy - y, sx - x), col = OYRENK[p.no]; g.save(); g.translate(x, y); g.save(); g.rotate(a); poly(g, [46, 0, 28, -14, 28, 14]); fs(g, col, INK, 4); g.restore(); circ(g, 0, 0, 29); fs(g, 'rgba(27,18,34,.94)', col, 4.5); g.save(); circ(g, 0, 0, 27); g.clip(); drawHead(g, p.id, 0, 29, 52, 1); g.restore(); txt(g, `${ceil(3 - p.uzakT)} sn sonra yanında`, 0, 46, { size: 14 }); g.restore(); }
   },
@@ -2789,8 +2909,8 @@ Object.assign(HUD, {
   // Her oyuncunun nişanı kendi renginde
   ekipNisan(g) {
     if (this.big || G.cine > 0 || G.over || G.trans || (G.cutin && G.cutin.id === 'rock')) return; const c = G.cam; for (const p of G.players) {
-      if (p.dead || p.solo > 0 || p.yuvar || (G.duello && p.ghost > 0)) continue; const I = p.I, col = p.renk || OYRENK[p.no], a = p.aim, x = (p.x - c.x) * c.z, y = (p.y - 33 * p.sc - c.y) * c.z, h = I.oto && I.hedef && !I.hedef.dead ? I.hedef : null, fare = I.tip === 'wasd' && I.fare; if (!fare) for (let i = 0; i < 3; i++) { g.globalAlpha = .45 + i * .15; circ(g, x + cos(a) * (56 + i * 19), y + sin(a) * (56 + i * 19), 2.8); fs(g, col, INK, 2); } g.globalAlpha = 1;
-      const X = fare ? I.mx : h ? (h.x - c.x) * c.z : x + cos(a) * 124, Y = fare ? I.my : h ? (h.y - h.h / 2 - c.y) * c.z : y + sin(a) * 124; for (const [q, w] of [[INK, 6], [col, 3]]) { g.strokeStyle = q; g.lineWidth = w; circ(g, X, Y, 10); g.stroke(); if (fare || h) { g.beginPath(); for (let i = 0; i < 4; i++) { const b = i * PI / 2 + (h ? PI / 4 : 0); g.moveTo(X + cos(b) * 7, Y + sin(b) * 7); g.lineTo(X + cos(b) * 16, Y + sin(b) * 16); } g.stroke(); } }
+      if (p.dead || p.solo > 0 || p.yuvar || (G.duello && p.ghost > 0)) continue; const I = p.I, col = p.renk || OYRENK[p.no], a = p.aim, x = (p.x - c.x) * c.z, y = (p.y - 33 * p.sc - c.y) * c.z, h = I.oto && I.hedef && !I.hedef.dead ? I.hedef : null, fare = I.tip === 'wasd' && I.fare, uz = fare && I.uzak ? .45 : 1; if (!fare) for (let i = 0; i < 3; i++) { g.globalAlpha = .45 + i * .15; circ(g, x + cos(a) * (56 + i * 19), y + sin(a) * (56 + i * 19), 2.8); fs(g, col, INK, 2); } g.globalAlpha = 1;
+      const X = fare ? I.mx : h ? (h.x - c.x) * c.z : x + cos(a) * 124, Y = fare ? I.my : h ? (h.y - h.h / 2 - c.y) * c.z : y + sin(a) * 124; g.globalAlpha = uz; for (const [q, w] of [[INK, 6], [col, 3]]) { g.strokeStyle = q; g.lineWidth = w; circ(g, X, Y, 10); g.stroke(); if (fare || h) { g.beginPath(); for (let i = 0; i < 4; i++) { const b = i * PI / 2 + (h ? PI / 4 : 0); g.moveTo(X + cos(b) * 7, Y + sin(b) * 7); g.lineTo(X + cos(b) * 16, Y + sin(b) * 16); } g.stroke(); } }
     }
   }
 });
@@ -2859,7 +2979,7 @@ class TitleScene {
     KOTU.forEach((id, i) => { const x = W * (.062 + i * .101), y = H - 56, k = smooth(sin(t * .9 + i * 1.7) * 2 + .6); ell(g, x, y + 16, 56, 46); g.fillStyle = '#140a1c'; g.fill(); g.strokeStyle = INK; g.lineWidth = 6; g.stroke(); g.save(); ell(g, x, y + 16, 54, 44); g.clip(); g.beginPath(); drawHead(g, id, x, y + 62 + (1 - k) * 74, 88, i % 2 ? -1 : 1, sin(t * 3 + i) * .08); g.restore(); });
     // Emir gitarla
     const im = IMG.emirgitar, eh = H * .86, ew = eh * im.width / im.height, beat = abs(sin(t * 138 / 60 * PI)); g.save(); g.translate(W * .76, H * .97); g.rotate(sin(t * 138 / 120 * PI) * .025); g.scale(1 + beat * .012, 1 - beat * .014); g.save(); g.globalAlpha = .5; for (let i = 0; i < 14; i++) { const a = i / 14 * TAU + t * .15; g.fillStyle = i % 2 ? 'rgba(255,224,74,.5)' : 'rgba(255,122,58,.4)'; g.beginPath(); g.moveTo(-20, -eh * .55); g.arc(-20, -eh * .55, H * .62, a, a + .26); g.fill(); } g.restore(); g.fillStyle = 'rgba(11,7,19,.45)'; ell(g, -20, 0, ew * .4, 18); g.fill(); g.drawImage(im, -ew * .5, -eh, ew, eh); g.restore(); FX.draw(g, true); drawLogo(g, W * .28, H * .21 + sin(t * 2) * 5, min(1, W / 1280), t);
-    UI.begin(); const x = W * .28, s = saved(); let y = s ? H * .472 : H * .49; const b = 54, w = 340, kisi = s && (s.ekip || [s]).map(e => (KAHRAMAN[e.kim] || KAHRAMAN.emir).n).join(' + '); if (s) { if (UI.btn(g, 'DEVAM ET', x, y, w, b, { col: '#4aa84f', size: 28, sub: `${kisi}, Bölüm ${s.ch + 1}: ${THEMES[chOf(s.ch)].name}` })) Scene.set(s.ekip ? new KatilScene(s) : new LoadScene(s)); y += b + 11; } if (UI.btn(g, 'YENİ OYUN', x, y, w, b, { size: 33 })) Scene.set(new KimScene()); y += b + 11; const w2 = (w - 12) / 2; if (UI.btn(g, 'BİRLİKTE OYNA', x - w2 / 2 - 6, y, w2, b, { col: '#1f9d9a', size: 23, sub: '2 ya da 3 kişi' })) Scene.set(new KatilScene()); if (UI.btn(g, 'DÜELLO', x + w2 / 2 + 6, y, w2, b, { col: '#c42a3a', size: 28, sub: 'Birbirinize karşı' })) Scene.set(new KatilScene(null, null, true)); y += b + 6; if (UI.btn(g, 'NASIL OYNANIR?', x - w2 / 2 - 6, y, w2, 44, { col: '#3f7fd0', size: 19 })) Scene.set(new HowScene(() => Scene.set(new TitleScene()))); if (UI.btn(g, 'KARAKTERLER', x + w2 / 2 + 6, y, w2, 44, { col: '#8a4fd0', size: 19 })) Scene.set(new CastScene()); y += 54; const best = Store.get('best', 0); if (UI.btn(g, 'SKOR TABLOSU', x, y, w, 46, { col: '#c98a1a', size: best ? 21 : 24, sub: best ? `En yüksek puanın: ${best}` : undefined })) Scene.set(new TabloScene(() => Scene.set(new TitleScene()))); UI.end(); muteBtn(g); fullBtn(g);
+    UI.begin(); const x = W * .28, s = saved(); let y = s ? H * .472 : H * .49; const b = 54, w = 340, kisi = s && (s.ekip || [s]).map(e => (KAHRAMAN[e.kim] || KAHRAMAN.emir).n).join(' + '); if (s) { if (UI.btn(g, 'DEVAM ET', x, y, w, b, { col: '#4aa84f', size: 28, sub: `${kisi}, Bölüm ${s.ch + 1}: ${THEMES[chOf(s.ch)].name}` })) Scene.set(s.ekip ? new KatilScene(s) : new LoadScene(s)); y += b + 11; } if (UI.btn(g, 'YENİ OYUN', x, y, w, b, { size: 33 })) Scene.set(new KimScene()); y += b + 11; const w2 = (w - 12) / 2; if (UI.btn(g, 'BİRLİKTE OYNA', x - w2 / 2 - 6, y, w2, b, { col: '#1f9d9a', size: 23, sub: '2 ya da 3 kişi' })) Scene.set(new KatilScene()); if (UI.btn(g, 'DÜELLO', x + w2 / 2 + 6, y, w2, b, { col: '#c42a3a', size: 28, sub: 'Birbirinize karşı' })) Scene.set(new KatilScene(null, null, true)); y += b + 7; const ev = AG.rol === 'ev'; if (UI.btn(g, 'İNTERNETTEN OYNA', x, y, w, 50, { col: ev ? '#4aa84f' : '#3f7fd0', size: 26, sub: ev ? AG.kod ? `Odan açık, kodu: ${AG.kod}` : 'Oda kuruluyor' : 'Başka evdeki arkadaşınla' })) Scene.set(new OdaScene()); y += 56; const w3 = 128, best = Store.get('best', 0); if (UI.btn(g, 'NASIL OYNANIR?', x - w3 - 8, y, w3, 44, { col: '#5a5ad0', size: 17 })) Scene.set(new HowScene(() => Scene.set(new TitleScene()))); if (UI.btn(g, 'KARAKTERLER', x, y, w3, 44, { col: '#8a4fd0', size: 17 })) Scene.set(new CastScene()); if (UI.btn(g, 'SKOR TABLOSU', x + w3 + 8, y, w3, 44, { col: '#c98a1a', size: best ? 16 : 17, sub: best ? `En iyin: ${best}` : undefined })) Scene.set(new TabloScene(() => Scene.set(new TitleScene()))); UI.end(); muteBtn(g); fullBtn(g);
     if (TELEFON) { rr(g, W / 2 - 350, 8, 700, 40, 12); fs(g, 'rgba(27,18,34,.94)', '#ffe04a', 3); txt(g, 'Bu oyun klavye ve fareyle ya da oyun koluyla oynanır. Bilgisayardan aç!', W / 2, 29, { size: 18 }); }
   }
 }
@@ -2946,7 +3066,7 @@ const GIRIS = {
   emir: ['Sıradan bir okul günüydü... Güneş parlıyor, kantinde tostlar kızarıyor, Emir bahçede gitar çalıyordu.', 'Saat 10.00 oldu ama... ZİL ÇALMIYOR! Teneffüs vakti geçiyor, tost sırası uzuyor!'],
   yagiz: ['Sıradan bir okul günüydü... Güneş parlıyor, kantinde tostlar kızarıyor, Yağız bahçede bateri çalıyordu.', 'Saat 10.00 oldu ama... ZİL ÇALMIYOR! Karnım zil çalıyor, okulun zili çalmıyor!'],
   poyraz: ['Sıradan bir okul günüydü... Bahçede saklambaç oynanıyor, Poyraz\'ı bir türlü kimse bulamıyordu.', 'Saat 10.00 oldu ama... ZİL ÇALMIYOR! Valla bu sefer ben saklamadım!'],
-  nergis: ['Sıradan bir okul günüydü... Güneş parlıyor, Nergis bahçede oynuyordu.', 'Saat 10.00 oldu ama... ZİL ÇALMIYOR! Ne zaman teneffüse çıkacağız?'],
+  nergis: ['Sıradan bir okul günüydü... Güneş parlıyor, Nergis bahçeye çıkmak için can atıyordu.', 'Saat 10.00 oldu ama... ZİL ÇALMIYOR! Ne zaman teneffüse çıkacağız?'],
   ruzgar: ['Sıradan bir okul günüydü... Hava biraz esiyor, Rüzgar okulun üstünde süzülüyordu.', 'Saat 10.00 oldu ama... ZİL ÇALMIYOR! Teneffüs rüzgâr gibi geçip gidiyor!']
 };
 class IntroScene {
@@ -3161,32 +3281,38 @@ class TabloScene {
 const KATTUS = { // bu ekranda klavye: katıl ve hazır, vazgeç, önceki, sonraki karakter
   wasd: [['Space', 'KeyW', 'KeyE', 'KeyH'], ['KeyS', 'KeyQ'], ['KeyA'], ['KeyD']],
   ok: [['ArrowUp', 'Enter', 'KeyL', 'Numpad5', 'NumpadEnter', 'Numpad0'], ['ArrowDown', 'Backspace'], ['ArrowLeft'], ['ArrowRight']]
-}, KATAD = { wasd: ['W', 'S', 'A', 'D'], ok: ['↑', '↓', '←', '→'] };
+}, KATUZAK = [['Space', 'Enter', 'KeyW', 'KeyE', 'KeyH', 'ArrowUp'], ['KeyS', 'KeyQ', 'Backspace', 'ArrowDown'], ['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']], KATAD = { wasd: ['W', 'S', 'A', 'D'], ok: ['↑', '↓', '←', '→'], uzak: ['W', 'S', 'A', 'D'] };
 // Tuş listesi: solda tuş, sağda ne yaptığı
 function tusCiz(g, L, x, y, h, size) { L.forEach(([k, d], i) => { const Y = y + (i + .5) * h; txt(g, k, x - 7, Y, { size, align: 'right', fill: '#ffe04a', lw: 3.5 }); txt(g, d, x + 7, Y, { size, align: 'left', lw: 3.5 }); }); }
 const HIKAYE = ['Arkadaş çağır', 'Dev & Minik', 'Sonic Nergis', 'Aç, satın al, geç']; // düelloda işe yaramayanlar
 const ekipTuslari = (c, ad, kimler, du) => tusListe(c, ad).filter(q => du ? !HIKAYE.includes(q[1]) : q[1] !== 'Sonic Nergis' || !kimler.includes('nergis'));
 class KatilScene {
   // run: kayıtlı ortak oyun (devam), ekip: sonraki ekrandan geri dönenler, du: düello için mi
-  constructor(run, ekip, du) { this.kendi = true; this.du = du; this.run = run; this.t = 0; this.pr = {}; this.say = null; this.L = (ekip || []).map(e => ({ ...e, hazir: false, ft: 0 })); this.eski = run ? run.ekip : []; this.ipucu = [[0, 'katıl, hazır ol'], [1, 'vazgeç'], [14, 'karakter seç']]; }
+  constructor(run, ekip, du) { this.kendi = true; this.du = du; this.run = run; this.t = 0; this.pr = {}; this.say = null; this.gelen = new Set(); this.L = (ekip || []).map(e => ({ ...e, hazir: false, ft: 0 })); this.eski = run ? run.ekip : []; this.ipucu = [[0, 'katıl, hazır ol'], [1, 'vazgeç'], [14, 'karakter seç']]; }
   bos(kim) { return !this.L.some(q => q.kim === kim); }
   // Devam ederken herkese önceki karakteri önerilir
   onerilen(c) { const E = this.eski.filter(e => this.bos(e.kim)), e = E.find(e => e.c === c) || E[0]; return e ? e.kim : [KIM, ...KAHRAMANLAR].find(k => this.bos(k)); }
   get tamam() { const L = this.L; return L.length > (this.run ? 0 : 1) && L.every(q => q.hazir && !q.kopuk); }
   komut(c, no, k) { // k: 0 katıl ya da hazır, 1 vazgeç, 2 önceki, 3 sonraki karakter
     const L = this.L, q = L.find(q => q.c === c && q.no === no); if (!q) {
-      if (k === 1 && !L.length) return this.geri(); if (k) return; const s = c === 'pad' && L.find(q => q.kopuk); if (s) { s.no = no; s.kopuk = false; return Snd.play('uiok'); } if (L.length > 2) return Snd.play('no'); L.push({ c, no, kim: this.onerilen(c), hazir: false, ft: 0 }); return Snd.play('summon');
+      if (k === 1 && !L.length && no === undefined) return this.geri(); if (k) return; const u = no !== undefined && L.find(q => c === 'pad' ? q.c === 'uzak' && q.no === no - 100 : q.c === 'pad' && q.no === no + 100); if (u && !u.hazir) { u.c = c; u.no = no; return Snd.play('uiok'); } /* uzaktaki oyuncu klavyeden kola ya da koldan klavyeye geçti */ const s = c === 'pad' && L.find(q => q.kopuk && (q.c === 'pad')); if (s) { s.no = no; s.kopuk = false; return Snd.play('uiok'); } if (L.length > 2) return Snd.play('no'); const uz = c === 'uzak' || no >= 100, i = uz ? -1 : L.findIndex(q => q.c === 'uzak' || q.no >= 100); L.splice(i < 0 ? L.length : i, 0, { c, no, kim: this.onerilen(c), hazir: false, ft: 0 }); /* bu bilgisayardakiler uzaktakilerden önce gelir */ return Snd.play('summon');
     }
     if (!k) { if (!q.hazir) { q.hazir = true; Snd.play('chest'); } else if (this.tamam) this.basla(); return; } if (k === 1) { if (q.hazir) q.hazir = false; else L.splice(L.indexOf(q), 1); return Snd.play('ui'); } if (q.hazir) return;
     const d = k === 2 ? -1 : 1, n = KAHRAMANLAR.length; let i = KAHRAMANLAR.indexOf(q.kim); do i = (i + d + n) % n; while (KAHRAMANLAR[i] !== q.kim && !this.bos(KAHRAMANLAR[i])); q.kim = KAHRAMANLAR[i]; q.ft = 0; Snd.play('ui');
   }
   geri() { Scene.set(new TitleScene()); }
+  // Uzaktan bağlanan misafir kendiliğinden bir kart alır. Kartını bırakırsa bir tuşa basınca geri gelir
+  misafirler(S) {
+    for (const m of AG.M) { if (!m.acik) { this.gelen.delete(m.kim); continue; } if (!this.gelen.has(m.kim)) { this.gelen.add(m.kim); if (this.L.length < 3 && !this.L.some(q => (q.c === 'uzak' && q.no === m.no) || (q.c === 'pad' && q.no === 100 + m.no))) this.komut('uzak', m.no, 0); } KATUZAK.forEach((K, k) => { if (K.some(c => m.girdi.hit[c])) S.push(['uzak', m.no, k]); }); }
+    for (const q of this.L) if (q.c === 'uzak' && (q.kopuk = !AG.bul(q.no))) q.hazir = false;
+  }
+  cikar(q) { this.L.splice(this.L.indexOf(q), 1); AG.at(q.no % 100); Snd.play('ui'); }
   basla() {
     const E = this.L.map(({ kim, c, no }) => ({ kim, c, no })), r = this.run; Snd.play('uiok'); if (this.du) return Scene.set(new DuelAyarScene(E)); KIM = E[0].kim; if (!r) return Scene.set(new DiffScene(E)); r.kim = KIM; if (E.length > 1) r.ekip = E; else { r.save = (r.saveE || {})[KIM] || r.save; delete r.ekip; } Scene.set(new LoadScene(r)); // tek kişi kaldıysa oyun tek kişilik sürer
   }
   update(dt) {
     const ilk = !this.t; this.t += dt; FX.update(dt); for (const q of this.L) q.ft += dt; if (Inp.pressed('Escape')) return this.geri(); const S = []; for (const c in KATTUS) KATTUS[c].forEach((K, k) => { if (Inp.pressed(...K)) S.push([c, undefined, k]); });
-    const P = Inp.kollar(); for (const q of this.L) if (q.c === 'pad' && (q.kopuk = !P.some(p => p.index === q.no))) q.hazir = false;
+    this.misafirler(S); const P = Inp.kollar(); for (const q of this.L) if (q.c === 'pad' && (q.kopuk = !P.some(p => p.index === q.no))) q.hazir = false;
     for (const p of P) { const { b, a } = Inp.oku(p), v = [b[0] || b[9], b[1], b[14] || a[0] < -.5, b[15] || a[0] > .5].map(Boolean), o = this.pr[p.index] || (ilk ? v : []); this.pr[p.index] = v; v.forEach((x, k) => { if (x && !o[k]) S.push(['pad', p.index, k]); }); }
     for (const s of S) { this.komut(...s); if (Scene.cur !== this) return; } Inp.hit = {}; UI.i = -1; // tuşlar düğmelere değil oyunculara gider
     if (this.L.length > 1 && this.tamam) { this.say = (this.say === null ? this.L.length > 2 ? 1.2 : 4 : this.say) - dt; if (this.say <= 0) this.basla(); } else this.say = null;
@@ -3196,13 +3322,19 @@ class KatilScene {
     for (let i = 0; i < 3; i++) {
       const q = L[i], x = W / 2 + (i - 1) * sp, col = OYRENK[i], x0 = x - cw / 2; rr(g, x0, y0, cw, ch, 20); fs(g, q ? 'rgba(38,24,54,.95)' : 'rgba(27,18,34,.72)', q ? q.hazir ? '#7dff8a' : col : '#5a5068', q ? 5 : 3); if (!q) { this.bosKart(g, i, x, y0, cw, ch, padVar); continue; }
       const K = KAHRAMAN[q.kim], ad = q.c === 'pad' ? this.adlar(q.no) : null, tus = ad ? [ad(0), ad(1), ad(14), ad(15)] : KATAD[q.c], zy = y0 + 214, s = min(1.7, cw / 215); g.save(); rr(g, x0 + 3, y0 + 3, cw - 6, 262, 17); g.clip(); g.globalAlpha = .4; g.fillStyle = K.col; for (let k = 0; k < 12; k++) { const a = k / 12 * TAU + t * .3; g.beginPath(); g.moveTo(x, y0 + 150); g.arc(x, y0 + 150, 320, a, a + .27); g.fill(); } g.globalAlpha = 1; g.fillStyle = 'rgba(11,7,19,.35)'; ell(g, x, zy, 56, 10); g.fill(); gosteri(g, q.kim, x, zy, s, q.ft + .4); g.restore();
-      circ(g, x0 + 32, y0 + 30, 20); fs(g, col, INK, 4); txt(g, i + 1, x0 + 32, y0 + 32, { size: 26, title: 1, fill: INK, stroke: null }); txt(g, CIHAZ[q.c], x + 20, y0 + 28, { size: 23, title: 1, fill: col, lw: 6 });
+      circ(g, x0 + 32, y0 + 30, 20); fs(g, col, INK, 4); txt(g, i + 1, x0 + 32, y0 + 32, { size: 26, title: 1, fill: INK, stroke: null }); txt(g, cihazAd(q.c, q.no), x + 20, y0 + 28, { size: 23, title: 1, fill: col, lw: 6 });
       if (!q.hazir) [-1, 1].forEach((d, k) => { const X = x + d * (cw / 2 - 34), Y = y0 + 142, z = 1 + sin(t * 5) * .06; g.save(); g.translate(X, Y); g.scale(d * z, z); poly(g, [16, 0, -12, -19, -12, 19]); fs(g, '#ffe04a', INK, 4); g.restore(); txt(g, tus[2 + k], X, Y + 34, { size: 17 }); });
       txt(g, K.ad, x, y0 + 241, { size: 34, title: 1, fill: '#ffe04a', lw: 9 }); txt(g, `Özel güç: ${K.gad}`, x, y0 + 279, { size: 17, fill: K.col, lw: 4 }); const T = ekipTuslari(q.c, ad || undefined, kimler, this.du); tusCiz(g, T, x - cw * .06, y0 + 293, 203 / T.length, min(this.du ? 17 : 15, cw / 24));
-      if (q.kopuk) txt(g, 'Kol görünmüyor, bir düğmesine bas!', x, y0 + 522, { size: 17, fill: '#ff9a8a' }); else if (q.hazir) txt(g, 'HAZIR!', x, y0 + 522, { size: 32, title: 1, fill: '#7dff8a', lw: 8 }); else { const m = `Hazır: ${tus[0]}     Vazgeç: ${tus[1]}`; rr(g, x - 120, y0 + 503, 240, 34, 10); fs(g, col, INK, 3.5); txt(g, m, x, y0 + 521, { size: 18, fill: INK, stroke: null }); }
+      if (q.kopuk) txt(g, q.c === 'uzak' || q.no >= 100 ? 'Bağlantısı koptu, geri dönmesini bekle.' : 'Kol görünmüyor, bir düğmesine bas!', x, y0 + 522, { size: 17, fill: '#ff9a8a' }); else if (q.hazir) txt(g, 'HAZIR!', x, y0 + 522, { size: 32, title: 1, fill: '#7dff8a', lw: 8 }); else { const m = `Hazır: ${tus[0]}     Vazgeç: ${tus[1]}`; rr(g, x - 120, y0 + 503, 240, 34, 10); fs(g, col, INK, 3.5); txt(g, m, x, y0 + 521, { size: 18, fill: INK, stroke: null }); }
     }
     const n = L.length, m = this.say !== null ? n < 3 ? `Başlıyoruz: ${ceil(this.say)}. Üçüncü oyuncu varsa hemen katılsın!` : 'Başlıyoruz!' : this.run && this.tamam ? `Tek başına devam etmek için ${n && L[0].c !== 'pad' ? KATAD[L[0].c][0] : 'A'} ile onayla` : n === 1 && !this.run ? 'En az iki oyuncu gerekiyor.' : this.run ? `Kayıtlı oyun, Bölüm ${this.run.ch + 1}. Herkes kendi tuşuyla katılsın.` : n ? 'Karakterini seç, sonra hazır ol!' : 'Herkes kendi kumandasıyla katılsın!'; txt(g, m, W / 2 + 90, H - 40, { size: 21, fill: '#9dff7a' });
-    UI.begin(); if (UI.btn(g, 'GERİ', W / 2 - sp * 1.5 + 98, H - 40, 170, 46, { col: '#5a5068', size: 22 })) this.geri(); UI.end();
+    UI.begin(); if (UI.btn(g, 'GERİ', W / 2 - sp * 1.5 + 98, H - 40, 170, 46, { col: '#5a5068', size: 22 })) this.geri(); this.odaCiz(g); for (let i = L.length - 1; i >= 0; i--) if ((L[i].c === 'uzak' || L[i].no >= 100) && UI.btn(g, 'ÇIKAR', W / 2 + (i - 1) * sp + cw / 2 - 46, y0 + 60, 76, 28, { col: '#5a5068', size: 14 })) this.cikar(L[i]); UI.end();
+  }
+  // Üst köşeler: oda açıksa kod, değilse uzaktan arkadaş çağırma düğmesi
+  odaCiz(g) {
+    const W = View.w; if (AG.rol !== 'ev') { const w = min(236, W / 2 - 200); if (UI.btn(g, 'UZAKTAN ÇAĞIR', W - w / 2 - 18, 44, w, 50, { col: '#3f7fd0', size: 21, sub: 'Başka evdeki arkadaşın katılsın' })) AG.odaKur(); if (AG.durum === 'hata' && AG.msg) { g.font = F_B(14); wrapLines(g, AG.msg, W / 2 - 220).slice(0, 3).forEach((s, i) => txt(g, s, 20, 26 + i * 19, { size: 14, align: 'left', fill: '#ff9a8a' })); } return; }
+    if (AG.kod) { txt(g, 'ODA KODU', 18, 45, { size: 20, title: 1, align: 'left', fill: '#6fd3ff', lw: 6 }); kodCiz(g, AG.kod, 206, 45, .68); } else txt(g, 'Oda kuruluyor...', 20, 45, { size: 19, align: 'left', fill: '#ffe04a' });
+    ['Arkadaşın oyunun sitesini açsın,', 'İNTERNETTEN OYNA deyip', 'bu kodu yazsın.'].forEach((s, i) => txt(g, s, W - 18, 25 + i * 20, { size: 14.5, align: 'right', fill: '#9be7ff' }));
   }
   adlar(no) { const p = Inp.kollar().find(p => p.index === no), T = KOLAD[p ? Inp.turBul(p.id) : 'xbox']; return i => T[i]; }
   bosKart(g, i, x, y0, cw, ch, padVar) {
@@ -3215,7 +3347,7 @@ class EkipTus {
   constructor(G2, back) { this.g = G2; this.back = back; this.t = 0; } update(dt) { this.t += dt; if (Inp.pressed('Escape')) this.back(); }
   draw(g) {
     const W = View.w, H = View.h, P = this.g.players, n = P.length, sp = min(424, (W - 20) / n), cw = sp - 16; g.fillStyle = 'rgba(30,12,50,.94)'; g.fillRect(0, 0, W, H); txt(g, 'TUŞLAR', W / 2, 48, { size: 54, title: 1, fill: '#ffe04a' });
-    P.forEach((p, i) => { const x = W / 2 + (i - (n - 1) / 2) * sp, col = p.renk || OYRENK[i], y0 = 94; rr(g, x - cw / 2, y0, cw, 440, 18); fs(g, 'rgba(27,18,34,.92)', col, 4); circ(g, x - cw / 2 + 42, y0 + 42, 27); fs(g, p.K.col, INK, 3); g.save(); circ(g, x - cw / 2 + 42, y0 + 42, 25); g.clip(); drawHead(g, p.id, x - cw / 2 + 42, y0 + 70, 50, 1); g.restore(); txt(g, `${i + 1}. ${p.K.ad}`, x + 30, y0 + 32, { size: 28, title: 1, fill: '#ffe04a', lw: 7 }); txt(g, CIHAZ[p.I.tip], x + 30, y0 + 60, { size: 15, fill: col }); const T = ekipTuslari(p.I.tip, p.I.tip === 'pad' ? k => p.I.ad(k) : undefined, P.map(q => q.id), this.g.duello); tusCiz(g, T, x - cw * .06, y0 + 88, 338 / T.length, min(18, cw / 20)); });
+    P.forEach((p, i) => { const x = W / 2 + (i - (n - 1) / 2) * sp, col = p.renk || OYRENK[i], y0 = 94; rr(g, x - cw / 2, y0, cw, 440, 18); fs(g, 'rgba(27,18,34,.92)', col, 4); circ(g, x - cw / 2 + 42, y0 + 42, 27); fs(g, p.K.col, INK, 3); g.save(); circ(g, x - cw / 2 + 42, y0 + 42, 25); g.clip(); drawHead(g, p.id, x - cw / 2 + 42, y0 + 70, 50, 1); g.restore(); txt(g, `${i + 1}. ${p.K.ad}`, x + 30, y0 + 32, { size: 28, title: 1, fill: '#ffe04a', lw: 7 }); txt(g, cihazAd(p.I.uzak ? 'uzak' : p.I.tip, p.I.no), x + 30, y0 + 60, { size: 15, fill: col }); const T = ekipTuslari(p.I.tip, p.I.tip === 'pad' ? k => p.I.ad(k) : undefined, P.map(q => q.id), this.g.duello); tusCiz(g, T, x - cw * .06, y0 + 88, 338 / T.length, min(18, cw / 20)); });
     [this.g.duello ? 'Duraklat: ESC ya da START     Sandıkları ve gökten inen kutuları kır, içinden silah ve can çıkar.' : 'Harita: TAB ya da BACK     Duraklat: ESC ya da START     Can hakkı, altın ve arkadaşlar ortaktır.', 'Klavyede nişanı oyun alır. Solda oynayan fareyi eline alırsa kendisi nişan alabilir.'].forEach((s, i) => txt(g, s, W / 2, 566 + i * 30, { size: 18, fill: i ? '#9be7ff' : '#fff' })); UI.begin(); if (UI.btn(g, 'TAMAM', W / 2, H - 48, 240, 52, { col: '#4aa84f', size: 28 })) this.back(); UI.end();
   }
 }
@@ -3258,7 +3390,8 @@ class DuelAyarScene {
 // Dükkân: herkes kendi kumandasıyla aynı anda alışveriş yapar. Aynı taraftakilerin kesesi ortaktır
 const DUKTUS = { // sol, sağ, yukarı, aşağı, al, geri ver
   wasd: [['KeyA'], ['KeyD'], ['KeyW'], ['KeyS'], ['Space', 'KeyE', 'KeyH'], ['KeyQ', 'KeyF']],
-  ok: [['ArrowLeft'], ['ArrowRight'], ['ArrowUp'], ['ArrowDown'], ['Enter', 'KeyL', 'Numpad5', 'Numpad0', 'NumpadEnter'], ['Backspace', 'KeyK', 'KeyI', 'Numpad4', 'Numpad7']]
+  ok: [['ArrowLeft'], ['ArrowRight'], ['ArrowUp'], ['ArrowDown'], ['Enter', 'KeyL', 'Numpad5', 'Numpad0', 'NumpadEnter'], ['Backspace', 'KeyK', 'KeyI', 'Numpad4', 'Numpad7']],
+  uzak: [['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight'], ['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown'], ['Space', 'Enter', 'KeyE', 'KeyH'], ['KeyQ', 'KeyF', 'Backspace']]
 }, SUTUN = 6, RASTGELE = MALLAR.length, HAZIR = RASTGELE + 1;
 class DukkanScene {
   constructor(run) { this.kendi = true; this.run = run; this.t = 0; this.say = null; this.cik = 0; this.L = run.ekip.map((e, i) => ({ i, e, c: 0, hazir: false, pr: null, bek: [0, 0, 0, 0], sars: 0, al: 0 })); this.alan = alanSec(run); if (run.tur === 1 && !run.muzik) Music.play('title'); this.gecT = 0; }
@@ -3276,15 +3409,17 @@ class DukkanScene {
   sec(q) { if (q.c === RASTGELE) this.rastgele(q); else if (q.c === HAZIR) this.hazir(q); else this.al(q, MALLAR[q.c]); }
   hazir(q) { q.hazir = !q.hazir; Snd.play(q.hazir ? 'summon' : 'ui'); }
   git(q, d) { const c = q.c, n = RASTGELE, s = c % SUTUN; if (c >= n) { if (d < 2) q.c = c === n ? HAZIR : n; else q.c = d === 2 ? n - SUTUN + (c === n ? min(q.s || 0, 2) : max(q.s || 0, 3)) : c === n ? min(q.s || 0, 2) : max(q.s || 0, 3); } else if (d === 0) q.c = s ? c - 1 : c + SUTUN - 1; else if (d === 1) q.c = s < SUTUN - 1 ? c + 1 : c - SUTUN + 1; else { q.s = s; const y = c + (d === 2 ? -SUTUN : SUTUN); q.c = y < 0 || y >= n ? s < 3 ? n : HAZIR : y; } Snd.play('ui'); }
+  // Tuşların ve farenin geldiği yer: uzaktaki oyuncu yalnızca kendi sütununa tıklayabilir
+  girdi(q) { return q.e.c === 'uzak' ? AG.girdi(q.e.no) : q.e.no >= 100 ? AG.girdi(q.e.no - 100) : Inp; }
   // Kumandanın bu kareki basışları: [sol, sağ, yukarı, aşağı, al, geri ver, hazır]. Yön tuşu basılı tutulunca seçim ilerler
   basis(q, dt) {
-    let v, h; if (q.e.c === 'pad') { const P = Inp.kollar(), p = P.find(p => p.index === q.e.no); q.kopuk = !p; if (!p) { const y = P.find(p => p.buttons.some(b => b.value > .5) && !this.L.some(o => o !== q && o.e.c === 'pad' && o.e.no === p.index)); if (y) { q.e.no = y.index; q.pr = null; } return []; } const { b, a } = Inp.oku(p); v = [b[14] || a[0] < -.5, b[15] || a[0] > .5, b[12] || a[1] < -.5, b[13] || a[1] > .5, b[0] || b[7], b[1], b[9]].map(Boolean); h = v.map((x, i) => x && !!q.pr && !q.pr[i]); }
-    else { const K = DUKTUS[q.e.c]; v = K.map(L => L.some(c => Inp.keys[c])); h = K.map(L => L.some(c => Inp.hit[c])); } q.pr = v; for (let i = 0; i < 4; i++) { if (h[i] || !v[i]) q.bek[i] = -.32; else if ((q.bek[i] += dt) > 0) { q.bek[i] -= .11; h[i] = true; } } return h;
+    let v, h; if (q.e.c === 'pad') { const P = Inp.kollar(), p = P.find(p => p.index === q.e.no); q.kopuk = !p; if (!p) { const y = q.e.no < 100 && P.find(p => p.index < 100 && p.buttons.some(b => b.value > .5) && !this.L.some(o => o !== q && o.e.c === 'pad' && o.e.no === p.index)); if (y) { q.e.no = y.index; q.pr = null; } return []; } const { b, a } = Inp.oku(p); v = [b[14] || a[0] < -.5, b[15] || a[0] > .5, b[12] || a[1] < -.5, b[13] || a[1] > .5, b[0] || b[7], b[1], b[9]].map(Boolean); h = v.map((x, i) => x && !!q.pr && !q.pr[i]); }
+    else { const K = DUKTUS[q.e.c], I = this.girdi(q); if (q.e.c === 'uzak' && (q.kopuk = !AG.bul(q.e.no))) return []; v = K.map(L => L.some(c => I.keys[c])); h = K.map(L => L.some(c => I.hit[c])); } q.pr = v; for (let i = 0; i < 4; i++) { if (h[i] || !v[i]) q.bek[i] = -.32; else if ((q.bek[i] += dt) > 0) { q.bek[i] -= .11; h[i] = true; } } return h;
   }
   cikis() { if (this.gecT > 0) return Scene.set(new DuelAyarScene(this.run.ekip.map(({ kim, c, no }) => ({ kim, c, no })))); this.gecT = 2.6; Snd.play('no'); }
   update(dt) {
     this.t += dt; this.gecT = max(0, this.gecT - dt); FX.update(dt); if (Inp.pressed('Escape')) { this.cikis(); if (Scene.cur !== this) return; }
-    for (const q of this.L) { q.sars = max(0, q.sars - dt); q.al = max(0, q.al - dt); q.nedT = max(0, (q.nedT || 0) - dt); const h = this.basis(q, dt); if (q.kopuk) { q.hazir = false; continue; } if (q.hazir) { if (h[5] || h[6] || h[4]) this.hazir(q); continue; } for (let d = 0; d < 4; d++) if (h[d]) this.git(q, d); if (h[4]) this.sec(q); if (h[5] && q.c < RASTGELE) this.ver(q, MALLAR[q.c]); if (h[6]) this.hazir(q); }
+    for (const q of this.L) { q.sars = max(0, q.sars - dt); q.al = max(0, q.al - dt); q.nedT = max(0, (q.nedT || 0) - dt); if (AG.cihaz(q.e)) q.pr = null; const h = this.basis(q, dt); if (q.kopuk) { q.hazir = false; continue; } if (q.hazir) { if (h[5] || h[6] || h[4]) this.hazir(q); continue; } for (let d = 0; d < 4; d++) if (h[d]) this.git(q, d); if (h[4]) this.sec(q); if (h[5] && q.c < RASTGELE) this.ver(q, MALLAR[q.c]); if (h[6]) this.hazir(q); }
     Inp.hit = {}; if (this.L.every(q => q.hazir)) { this.say = (this.say === null ? 1.6 : this.say) - dt; if (this.say <= 0) Scene.set(new DuelLoad(this.run)); } else this.say = null;
   }
   draw(g) {
@@ -3293,12 +3428,12 @@ class DukkanScene {
     txt(g, this.say !== null ? 'Düello başlıyor!' : 'Herkes HAZIR deyince düello başlar. Sepetin sonraki turda da durur, istersen değiştirirsin.', W / 2 + 80, H - 26, { size: this.say !== null ? 26 : min(17, W / 66), fill: '#9dff7a' }); muteBtn(g); fullBtn(g);
   }
   sutun(g, q, x, y0, w) {
-    const r = this.run, i = q.i, t = this.t, col = tarafRenk(r, i), K = KAHRAMAN[q.e.kim], x0 = x - w / 2, kese = this.kese(q.e.taraf), S = this.sepet(i), h = 574, c = w / SUTUN, y1 = y0 + 82, ch = 68, ad = q.e.c === 'pad' ? (no => { const p = Inp.kollar().find(p => p.index === no); return KOLAD[p ? Inp.turBul(p.id) : 'xbox']; })(q.e.no) : null; rr(g, x0, y0, w, h, 18); fs(g, 'rgba(38,24,54,.95)', q.hazir ? '#7dff8a' : col, 5);
+    const F = this.girdi(q), r = this.run, i = q.i, t = this.t, col = tarafRenk(r, i), K = KAHRAMAN[q.e.kim], x0 = x - w / 2, kese = this.kese(q.e.taraf), S = this.sepet(i), h = 574, c = w / SUTUN, y1 = y0 + 82, ch = 68, ad = q.e.c === 'pad' ? (no => { const p = Inp.kollar().find(p => p.index === no); return KOLAD[p ? Inp.turBul(p.id) : 'xbox']; })(q.e.no) : null; rr(g, x0, y0, w, h, 18); fs(g, 'rgba(38,24,54,.95)', q.hazir ? '#7dff8a' : col, 5);
     // başlık: kim, hangi kumanda, kesesi
-    circ(g, x0 + 42, y0 + 40, 31); fs(g, K.col, INK, 3); g.save(); circ(g, x0 + 42, y0 + 40, 29); g.clip(); drawHead(g, q.e.kim, x0 + 42, y0 + 72, 57, 1); g.restore(); txt(g, K.ad, x0 + 82, y0 + 29, { size: 29, title: 1, align: 'left', fill: col, lw: 7 }); txt(g, CIHAZ[q.e.c], x0 + 82, y0 + 55, { size: 12.5, align: 'left' }); const ortak = r.ekip.some((e, j) => j !== i && e.taraf === q.e.taraf), kx = x + w / 2 - 16; txt(g, kese, kx, y0 + 34, { size: 38 + q.al * 26, title: 1, align: 'right', fill: '#ffe04a', lw: 8 }); txt(g, ortak ? 'ALTIN, ORTAK KESE' : 'ALTIN', kx, y0 + 60, { size: 12, align: 'right' });
+    circ(g, x0 + 42, y0 + 40, 31); fs(g, K.col, INK, 3); g.save(); circ(g, x0 + 42, y0 + 40, 29); g.clip(); drawHead(g, q.e.kim, x0 + 42, y0 + 72, 57, 1); g.restore(); txt(g, K.ad, x0 + 82, y0 + 29, { size: 29, title: 1, align: 'left', fill: col, lw: 7 }); txt(g, cihazAd(q.e.c, q.e.no), x0 + 82, y0 + 55, { size: 12.5, align: 'left' }); const ortak = r.ekip.some((e, j) => j !== i && e.taraf === q.e.taraf), kx = x + w / 2 - 16; txt(g, kese, kx, y0 + 34, { size: 38 + q.al * 26, title: 1, align: 'right', fill: '#ffe04a', lw: 8 }); txt(g, ortak ? 'ALTIN, ORTAK KESE' : 'ALTIN', kx, y0 + 60, { size: 12, align: 'right' });
     // mallar
     MALLAR.forEach((k, j) => {
-      const X = x0 + 6 + (j % SUTUN + .5) * (w - 12) / SUTUN, Y = y1 + (floor(j / SUTUN) + .5) * ch, foc = q.c === j && !q.hazir, m = S[k] || 0, f = this.fiyat(i, k), pah = f !== null && f > kese, cw = (w - 12) / SUTUN - 5, bas = abs(Inp.mx - X) < cw / 2 && abs(Inp.my - Y) < ch / 2; if (bas && !q.hazir) { if (Inp.moved && q.c !== j) { q.c = j; Snd.play('ui'); } if (Inp.lHit) { q.c = j; this.al(q, k); Inp.lHit = false; } if (Inp.rHit) { q.c = j; this.ver(q, k); Inp.rHit = false; } }
+      const X = x0 + 6 + (j % SUTUN + .5) * (w - 12) / SUTUN, Y = y1 + (floor(j / SUTUN) + .5) * ch, foc = q.c === j && !q.hazir, m = S[k] || 0, f = this.fiyat(i, k), pah = f !== null && f > kese, cw = (w - 12) / SUTUN - 5, bas = abs(F.mx - X) < cw / 2 && abs(F.my - Y) < ch / 2; if (bas && !q.hazir) { if (F.moved && q.c !== j) { q.c = j; Snd.play('ui'); } if (F.lHit) { q.c = j; this.al(q, k); F.lHit = false; } if (F.rHit) { q.c = j; this.ver(q, k); F.rHit = false; } }
       g.save(); g.translate(X + (foc && q.sars > 0 ? sin(q.sars * 60) * 4 : 0), Y); if (foc) g.scale(1.1, 1.1); rr(g, -cw / 2, -ch / 2 + 2, cw, ch - 4, 9); fs(g, m ? '#3f8f4a' : foc ? '#5a3ab0' : 'rgba(90,72,120,.55)', foc ? '#ffe04a' : INK, foc ? 4 : 2.5); g.globalAlpha = !m && pah ? .38 : 1; drawIcon(g, k, 0, -8, (k === 'widow' || k === 'minigun' ? .62 : .82) * min(1, cw / 54), t); g.globalAlpha = 1; txt(g, m ? AKSESUAR.includes(k) || k === 'matkap' ? 'ALDIN' : malMermi(k, m) + ' mermi' : DUKKAN[k][1], 0, 21, { size: m ? min(11.5, cw / 4.7) : 14, fill: m ? '#d8ffd8' : pah ? '#ff9a8a' : '#ffe04a', lw: 3 }); g.restore();
     });
     // seçili malın açıklaması
@@ -3306,8 +3441,8 @@ class DukkanScene {
     if (k) { const D = DUKKAN[k], m = S[k] || 0, f = this.fiyat(i, k); g.font = F_T(24); txt(g, D[0], x0 + 24, yb + 21, { size: min(24, 24 * (w - 130) / g.measureText(D[0]).width), title: 1, align: 'left', fill: INK, stroke: null }); yaz(f === null ? 'TAMAM' : `${f} altın`, yb + 21, 17, f === null ? '#2f8f3f' : f > kese ? '#c42a3a' : '#a8600a', x0 + w - 24, 'right'); g.font = F_B(15); wrapLines(g, D[6], w - 48).slice(0, 2).forEach((s, j) => yaz(s, yb + 46 + j * 19, 15)); yaz(q.nedT > 0 ? q.neden : D[4] ? m ? f === null ? `Sende ${malMermi(k, m)} mermi var, en çok bu kadar olur.` : `Sende ${malMermi(k, m)} mermi var. Yenisi +${malMermi(k, m + 1) - malMermi(k, m)} mermi ekler.` : `${D[3]} mermiyle gelir, sonra mermi eklenir.` : m ? 'Sepetinde.' : k === 'matkap' ? 'Kazdıkça biter, kendiliğinden dolar.' : 'Bir tane yeter.', yb + 100, min(14, w / 24), q.nedT > 0 ? '#c42a3a' : '#5a3ab0'); }
     else { txt(g, q.c === RASTGELE ? 'RASTGELE DOLDUR' : 'HAZIRIM', x0 + 24, yb + 21, { size: 24, title: 1, align: 'left', fill: INK, stroke: null }); g.font = F_B(15); wrapLines(g, q.c === RASTGELE ? 'Sepetini boşaltır, sana altının yettiği kadar rastgele silah ve eşya seçer.' : Object.keys(S).length ? 'Alışverişin bittiyse bas, rakibini bekle!' : 'Sepetin boş! Tebeşir ve yakın dövüş her zaman yanında olur.', w - 48).forEach((s, j) => yaz(s, yb + 50 + j * 19, 15)); }
     // alt düğmeler ve tuşlar
-    const by = yb + hb + 36, bw = (w - 30) / 2; [[RASTGELE, 'RASTGELE DOLDUR', '#8a4fd0'], [HAZIR, q.hazir ? 'HAZIR!' : 'HAZIR', '#4aa84f']].forEach(([id, s, bc], j) => { const X = x + (j ? 1 : -1) * (bw / 2 + 5), foc = q.c === id && !q.hazir, on = j && q.hazir, bas = abs(Inp.mx - X) < bw / 2 && abs(Inp.my - by) < 25; if (bas && Inp.moved && !q.hazir) q.c = id; if (bas && Inp.lHit) { Inp.lHit = false; if (!q.hazir || j) { q.c = id; this.sec(q); } } g.save(); g.translate(X, by); if (foc || on) g.scale(1.04, 1.04); rr(g, -bw / 2, -24, bw, 48, 13); fs(g, on ? '#7dff8a' : foc ? '#ffe04a' : bc, INK, 4); g.font = F_T(24); txt(g, s, 0, 2, { size: min(25, 24 * (bw - 18) / g.measureText(s).width), title: 1, lw: 6 }); g.restore(); });
-    const T0 = ad ? [`${ad[12]}${ad[13]}${ad[14]}${ad[15]}`, ad[0], ad[1], ad[9]] : q.e.c === 'wasd' ? ['W A S D', 'BOŞLUK', 'Q'] : ['← ↑ ↓ →', 'ENTER', 'SİL']; const m = [[T0[0], 'seç'], [T0[1], 'al'], [T0[2], 'geri ver'], ...(T0[3] ? [[T0[3], 'hazır']] : [])].map(a => `${a[0]}: ${a[1]}`).join('    '); g.font = F_B(15); txt(g, q.kopuk ? 'Kol görünmüyor, bir düğmesine bas!' : m, x, by + 46, { size: min(15, 15 * (w - 24) / g.measureText(m).width), fill: q.kopuk ? '#ff9a8a' : col }); const say = Object.keys(S).length; txt(g, q.hazir ? 'Vazgeçip dükkâna dönmek için bir daha bas' : say ? `Sepet: ${say} parça, ${sepetTutar(S)} altın` : 'Sepet boş', x, by + 72, { size: 14, fill: '#e8dcf8' }); if (q.hazir) { g.save(); rr(g, x0 + 3, y1 - 4, w - 6, 3 * ch + 8, 6); g.fillStyle = 'rgba(16,40,22,.62)'; g.fill(); g.translate(x, y1 + 1.5 * ch); g.rotate(-.08); txt(g, 'HAZIR!', 0, 0, { size: 74, title: 1, fill: '#7dff8a', lw: 15 }); g.restore(); }
+    const by = yb + hb + 36, bw = (w - 30) / 2; [[RASTGELE, 'RASTGELE DOLDUR', '#8a4fd0'], [HAZIR, q.hazir ? 'HAZIR!' : 'HAZIR', '#4aa84f']].forEach(([id, s, bc], j) => { const X = x + (j ? 1 : -1) * (bw / 2 + 5), foc = q.c === id && !q.hazir, on = j && q.hazir, bas = abs(F.mx - X) < bw / 2 && abs(F.my - by) < 25; if (bas && F.moved && !q.hazir) q.c = id; if (bas && F.lHit) { F.lHit = false; if (!q.hazir || j) { q.c = id; this.sec(q); } } g.save(); g.translate(X, by); if (foc || on) g.scale(1.04, 1.04); rr(g, -bw / 2, -24, bw, 48, 13); fs(g, on ? '#7dff8a' : foc ? '#ffe04a' : bc, INK, 4); g.font = F_T(24); txt(g, s, 0, 2, { size: min(25, 24 * (bw - 18) / g.measureText(s).width), title: 1, lw: 6 }); g.restore(); });
+    const T0 = ad ? [`${ad[12]}${ad[13]}${ad[14]}${ad[15]}`, ad[0], ad[1], ad[9]] : q.e.c !== 'ok' ? ['W A S D', 'BOŞLUK', 'Q'] : ['← ↑ ↓ →', 'ENTER', 'SİL']; const m = [[T0[0], 'seç'], [T0[1], 'al'], [T0[2], 'geri ver'], ...(T0[3] ? [[T0[3], 'hazır']] : [])].map(a => `${a[0]}: ${a[1]}`).join('    '); g.font = F_B(15); txt(g, q.kopuk ? q.e.c === 'uzak' || q.e.no >= 100 ? 'Bağlantısı koptu, geri dönmesini bekle.' : 'Kol görünmüyor, bir düğmesine bas!' : m, x, by + 46, { size: min(15, 15 * (w - 24) / g.measureText(m).width), fill: q.kopuk ? '#ff9a8a' : col }); const say = Object.keys(S).length; txt(g, q.hazir ? 'Vazgeçip dükkâna dönmek için bir daha bas' : say ? `Sepet: ${say} parça, ${sepetTutar(S)} altın` : 'Sepet boş', x, by + 72, { size: 14, fill: '#e8dcf8' }); if (q.hazir) { g.save(); rr(g, x0 + 3, y1 - 4, w - 6, 3 * ch + 8, 6); g.fillStyle = 'rgba(16,40,22,.62)'; g.fill(); g.translate(x, y1 + 1.5 * ch); g.rotate(-.08); txt(g, 'HAZIR!', 0, 0, { size: 74, title: 1, fill: '#7dff8a', lw: 15 }); g.restore(); }
   }
 }
 
@@ -3345,6 +3480,55 @@ class DuelSonScene {
   }
 }
 
+// ===== 17e_oda.js =====
+// İnternetten oynama ekranları: oda kurma ya da kod yazma (OdaScene), misafirin ekranı (MisafirScene). Bağlantı: 03c_ag.js
+const odaZemin = g => { const W = View.w, H = View.h; cover(g, IMG.okul, 0, 0, W, H, 1.06); g.fillStyle = 'rgba(16,30,58,.82)'; g.fillRect(0, 0, W, H); };
+// Kodun rakamları kutu kutu
+function kodCiz(g, kod, x, y, s, o = {}) { for (let i = 0; i < 5; i++) { const X = x + (i - 2) * 58 * s, c = kod[i]; rr(g, X - 25 * s, y - 32 * s, 50 * s, 64 * s, 10 * s); fs(g, '#fff8e0', o.sira === i ? '#ffb52e' : INK, 5 * s); if (c) txt(g, c, X, y + 3 * s, { size: 46 * s, title: 1, fill: '#5a3ab0', stroke: null }); } }
+class OdaScene {
+  constructor() { this.t = 0; this.kod = ''; this.ipucu = [[0, 'seç'], [1, 'geri']]; Snd.init(); }
+  yaz(c) { if (this.kod.length > 4) return; this.kod += c; Snd.play('tick'); if (this.kod.length === 5) Scene.set(new MisafirScene(this.kod)); }
+  sil() { this.kod = this.kod.slice(0, -1); Snd.play('ui'); }
+  geri() { if (AG.rol === 'misafir') AG.birak(); Scene.set(new TitleScene()); }
+  update(dt) {
+    this.t += dt; FX.update(dt); if (Inp.pressed('Escape')) return this.geri(); if (AG.rol === 'ev') return; for (const c of Inp.typed) { if (c === '\b') this.sil(); else if (/\d/.test(c)) this.yaz(c); if (Scene.cur !== this) return; }
+  }
+  draw(g) {
+    const W = View.w, H = View.h, t = this.t, ev = AG.rol === 'ev', pw = min(560, W / 2 - 34), y0 = 118, ph = 490, xs = W / 2 - pw / 2 - 14, xg = W / 2 + pw / 2 + 14; odaZemin(g); txt(g, 'İNTERNETTEN OYNA', W / 2, 58, { size: 60, title: 1, fill: '#ffe04a', lw: 14 }); UI.begin();
+    const kutu = (x, ad, col) => { rr(g, x - pw / 2, y0, pw, ph, 20); fs(g, 'rgba(27,18,34,.88)', col, 5); txt(g, ad, x, y0 + 42, { size: 42, title: 1, fill: col, lw: 10 }); }, yaz = (s, x, y, size = 18, fill = '#fff') => { g.font = F_B(size); wrapLines(g, s, pw - 60).forEach((l, i) => txt(g, l, x, y + i * size * 1.35, { size, fill, lw: 4 })); };
+    kutu(xs, 'ODA KUR', '#7dff8a');
+    if (ev) { yaz('Arkadaşına bu kodu söyle:', xs, y0 + 92, 20); if (AG.kod) kodCiz(g, AG.kod, xs, y0 + 156, 1.15); else txt(g, 'Oda kuruluyor' + '.'.repeat(1 + floor(t * 3) % 3), xs, y0 + 156, { size: 26, fill: '#ffe04a' }); const n = AG.M.filter(m => m.acik).length; txt(g, n ? `${n} misafir bağlı` : 'Bağlanan kimse yok', xs, y0 + 222, { size: 20, fill: n ? '#7dff8a' : '#cfc6da' }); }
+    else { yaz('Oyun senin bilgisayarında çalışır. Uzaktaki arkadaşın senin ekranını canlı görür ve kendi klavyesiyle ya da oyun koluyla oynar.', xs, y0 + 96, 19); yaz(AG.durum === 'hata' && !AG.rol && this.kur ? AG.msg : 'Sana 5 haneli bir kod verilir. Kodu arkadaşına söylemen yeter.', xs, y0 + 206, 18, AG.durum === 'hata' && this.kur ? '#ff9a8a' : '#9be7ff'); }
+    const ac = du => { this.kur = true; if (!ev) AG.odaKur(); Scene.set(new KatilScene(null, null, du)); }, bw = pw - 90; txt(g, 'Ne oynayacaksınız?', xs, y0 + 272, { size: 17, fill: '#ffe9a0' }); if (UI.btn(g, 'BİRLİKTE OYNA', xs, y0 + 320, bw, 62, { col: '#1f9d9a', size: 32, sub: 'Hikâyede yan yana, en çok 3 kişi' })) return ac(false); if (UI.btn(g, 'DÜELLO', xs, y0 + 394, bw, 62, { col: '#c42a3a', size: 32, sub: 'Birbirinize karşı' })) return ac(true); if (ev && UI.btn(g, 'ODAYI KAPAT', xs, y0 + 456, 200, 40, { col: '#5a5068', size: 19 })) AG.birak();
+    kutu(xg, 'ODAYA KATIL', '#6fd3ff');
+    if (ev) yaz('Şu an senin odan açık. Başka bir odaya katılmak için önce onu kapat.', xg, y0 + 200, 20, '#cfc6da');
+    else {
+      yaz('Arkadaşının söylediği kodu yaz:', xg, y0 + 92, 20); kodCiz(g, this.kod, xg, y0 + 156, 1.15, { sira: sin(t * 6) > -.3 ? this.kod.length : -1 }); const q = min(76, (pw - 70) / 5); for (let i = 0; i < 10; i++) if (UI.btn(g, (i + 1) % 10, xg + (i % 5 - 2) * (q + 8), y0 + 258 + floor(i / 5) * 66, q, 56, { col: '#3f7fd0', size: 32 })) { this.yaz(String((i + 1) % 10)); if (Scene.cur !== this) return; } if (UI.btn(g, 'SİL', xg, y0 + 392, 150, 46, { col: '#5a5068', size: 22 })) this.sil(); txt(g, 'Beş haneyi yazınca kendiliğinden bağlanır.', xg, y0 + 448, { size: 17, fill: '#9be7ff' });
+    }
+    if (UI.btn(g, 'GERİ', W / 2, H - 58, 220, 52, { col: '#5a5068', size: 26 })) return this.geri(); UI.end(); muteBtn(g); fullBtn(g);
+  }
+}
+// Misafirin ekranı: oda sahibinin görüntüsü. Tuşlar her karede ona yollanır, ESC misafirin kendi menüsünü açar
+class MisafirScene {
+  constructor(kod) { this.kod = kod; this.t = 0; this.menu = false; this.r = null; this.gec = null; this.gecT = 0; Music.stop(); Snd.init(); AG.dene = 0; AG.katil(kod); }
+  get kendi() { return AG.durum === 'oyunda' && !this.menu; } get nisan() { return this.kendi && AG.ev.oyun; } // kendi: kolun düğmeleri klavyeye çevrilmez
+  cik() { AG.birak(); Music.play('title'); Scene.set(new OdaScene()); }
+  update(dt) {
+    this.t += dt; const kb = AG.durum === 'oyunda' && Inp.kol && Inp.kol.b[9], start = kb && !this.kb && AG.ev.oyun; this.kb = kb; if (Inp.pressed('Escape') || start) { if (AG.durum !== 'oyunda') return this.cik(); this.menu = !this.menu; UI.i = 0; Snd.play('ui'); Inp.hit = {}; }
+    if (AG.durum !== 'oyunda') { this.menu = false; return; } const r = this.r; AG.yolla(r ? (Inp.mx - r.x) / r.w : .5, r ? (Inp.my - r.y) / r.h : .5, this.menu); if (AG.video) AG.video.muted = Snd.muted; if (this.menu && (this.gecT -= dt) < 0) { this.gecT = 1; AG.gecikme().then(v => { this.gec = v; }); }
+  }
+  draw(g) {
+    const W = View.w, H = View.h, t = this.t, v = AG.video, var_ = AG.durum === 'oyunda' && v && v.videoWidth > 0; if (!var_) {
+      odaZemin(g); const hata = AG.durum === 'hata'; txt(g, hata ? 'BAĞLANILAMADI' : 'BAĞLANILIYOR', W / 2, H * .26, { size: 58, title: 1, fill: hata ? '#ff9a8a' : '#ffe04a', lw: 13 }); kodCiz(g, this.kod, W / 2, H * .42, 1); if (!hata) for (let i = 0; i < 8; i++) { const a = i / 8 * TAU + t * 4; circ(g, W / 2 + cos(a) * 30, H * .58 + sin(a) * 30, 3 + i * .8); fs(g, '#6fd3ff', INK, 2); }
+      g.font = F_B(23); wrapLines(g, AG.durum === 'oyunda' ? 'Görüntü bekleniyor...' : AG.msg, W * .76).forEach((l, i) => txt(g, l, W / 2, H * .7 + i * 32, { size: 23 })); UI.begin(); if (hata && UI.btn(g, 'YENİDEN DENE', W / 2 - 150, H * .88, 280, 54, { col: '#4aa84f', size: 26 })) { AG.dene = 0; AG.katil(this.kod); } if (UI.btn(g, hata ? 'BAŞKA KOD YAZ' : 'VAZGEÇ', W / 2 + (hata ? 150 : 0), H * .88, 280, 54, { col: '#5a5068', size: 26 })) return this.cik(); UI.end(); return;
+    }
+    const s = min(W / v.videoWidth, H / v.videoHeight), w = v.videoWidth * s, h = v.videoHeight * s, r = this.r = { x: (W - w) / 2, y: (H - h) / 2, w, h }; g.fillStyle = '#0b0713'; g.fillRect(0, 0, W, H); g.drawImage(v, r.x, r.y, w, h);
+    const bant = s => { rr(g, W / 2 - 330, H / 2 - 44, 660, 88, 18); fs(g, 'rgba(27,18,34,.94)', '#ffe04a', 4); txt(g, s, W / 2, H / 2 + 2, { size: 22 }); }; if (AG.ev.gizli) bant('Arkadaşın oyun penceresini küçülttü, dönmesini bekle.'); if (this.t < 7 && !this.menu) txt(g, 'Senin menün: ESC', W / 2, H - 18, { size: 16, fill: '#9be7ff', alpha: min(1, 7 - this.t) }); if (!this.menu) return;
+    g.fillStyle = 'rgba(11,7,19,.8)'; g.fillRect(0, 0, W, H); txt(g, 'MENÜ', W / 2, H * .2, { size: 62, title: 1, fill: '#ffe04a', lw: 13 }); txt(g, 'Oyun arkadaşında sürüyor, sen bu ekrandayken karakterin bekler.', W / 2, H * .3, { size: 19 }); UI.begin(); if (UI.btn(g, 'OYUNA DÖN', W / 2, H * .43, 340, 60, { col: '#4aa84f', size: 30 })) { this.menu = false; Inp.lmb = false; } if (UI.btn(g, 'ODADAN AYRIL', W / 2, H * .55, 340, 60, { col: '#c42a3a', size: 28 })) return this.cik(); UI.end();
+    if (this.gec !== null) txt(g, `Bağlantı gecikmesi: ${this.gec} ms (${this.gec < 45 ? 'çok iyi' : this.gec < 90 ? 'iyi' : this.gec < 160 ? 'idare eder' : 'yavaş'})`, W / 2, H * .68, { size: 19, fill: this.gec < 90 ? '#7dff8a' : this.gec < 160 ? '#ffe04a' : '#ff9a8a' }); muteBtn(g); fullBtn(g);
+  }
+}
+
 // ===== 18_main.js =====
 // Ana döngü
 const View = { w: 1280, h: 720, s: 1 }, canvas = document.getElementById('c'), ctx = canvas.getContext('2d', { alpha: false });
@@ -3361,11 +3545,11 @@ let sars = 0;
 // Bir karede hata çıkarsa oyun kilitlenmesin: hata yazılır, tuvalin kırpma alanı temizlenir, sonraki kare normal başlar
 const HATA = { n: 0, L: [] };
 function hata(e) { HATA.n++; const s = String(e && e.stack || e); if (HATA.L.length < 20 && !HATA.L.includes(s)) { HATA.L.push(s); console.error(e); } }
-function tick(dt) { Inp.poll(); const s = Scene.cur; if (Inp.ortak()) for (const p of G.players) p.I.topla(); try { if (s) { if (s.how) s.how.update(dt); else s.update(dt); } } catch (e) { hata(e); } const c = Scene.cur; ctx.setTransform(View.s, 0, 0, View.s, 0, 0); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'medium'; try { if (c) c.draw(ctx); HUD.cursor(ctx); HUD.kol(ctx, dt); } catch (e) { hata(e); for (let i = 0; i < 60; i++) ctx.restore(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; } if (FX.shake > sars + 3) Inp.titre(FX.shake / 24, 90 + FX.shake * 9); sars = FX.shake; if (Inp.pressed('KeyK') && !Inp.ortak() && (Inp.usingPad || !(c instanceof DiffScene))) { Snd.toggleMute(); if (Inp.usingPad) Inp.bildir(Snd.muted ? 'Ses kapandı' : 'Ses açıldı', 1.5); } Inp.endFrame(); }
+function tick(dt) { Inp.poll(); const s = Scene.cur; if (Inp.ortak()) for (const p of G.players) { const e = G.run.ekip[p.no]; if (e && AG.cihaz(e)) { const s = p.I.sira; p.I = kumandaYap(e); p.I.sira = s; } p.I.topla(); } try { if (s) { if (s.how) s.how.update(dt); else s.update(dt); } } catch (e) { hata(e); } const c = Scene.cur; ctx.setTransform(View.s, 0, 0, View.s, 0, 0); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'medium'; try { if (c) c.draw(ctx); HUD.cursor(ctx); HUD.kol(ctx, dt); } catch (e) { hata(e); for (let i = 0; i < 60; i++) ctx.restore(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; } if (FX.shake > sars + 3) Inp.titre(FX.shake / 24, 90 + FX.shake * 9); sars = FX.shake; if (Inp.pressed('KeyK') && !Inp.ortak() && (Inp.usingPad || !(c instanceof DiffScene))) { Snd.toggleMute(); if (Inp.usingPad) Inp.bildir(Snd.muted ? 'Ses kapandı' : 'Ses açıldı', 1.5); } Inp.endFrame(); }
 addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) onBlur(); });
 addEventListener('resize', resize); resize(); Inp.attach(canvas);
 ctx.fillStyle = '#0b0713'; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.fillStyle = '#ffe04a'; ctx.font = '32px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('Yükleniyor...', canvas.width / 2, canvas.height / 2);
-loadAssets().then(() => { if (location.hash === '#test' && location.protocol === 'file:') { window.__test = { get G() { return G; }, get KIM() { return KIM; }, set KIM(v) { kimSec(v); }, KAHRAMAN, KAHRAMANLAR, SOZ, FRIENDS, takim, KimScene, LoseScene, SARKI, HATA, Scene, Game, startRun, Inp, Snd, Music, FX, View, tick, LoadScene, TitleScene, DiffScene, CastScene, HowScene, KolScene, AdScene, TabloScene, SKOR, IntroScene, UI, KOLAD, SumScene, WinScene, PlayScene, KatilScene, EkipTus, DuelGame, DuelAyarScene, DukkanScene, DuelLoad, DuelScene, DuelSonScene, duelKur, genAlan, alanSec, buildTerrain, DUKKAN, MALLAR, AKSESUAR, sepetTutar, malSiniri, DBUTCE, Klavye, Kol, TUSMAP, saved, Player, genlik: () => View, HUD, Enemy, Boss, Bora, Plak, Rock, KSES, DOST, PLAN, GOZ, ODAP, ODALAR, IZIN, NCH, WEAPONS, genLevel, CHARS, IMG, Prop, Pick, Ally, SPECIALS, SLOTS, AMMO, THEMES, SFX, SONGS, Store, FEN, MAT, soruYap, torba }; } Scene.set(new TitleScene()); SKOR.bekleyen(); requestAnimationFrame(t => { lastT = t; frame(t); }); }).catch(e => { console.error(e); ctx.fillText(String(e), canvas.width / 2, canvas.height / 2 + 50); });
+loadAssets().then(() => { if (location.hash === '#test' && location.protocol === 'file:') { window.__test = { get G() { return G; }, get KIM() { return KIM; }, set KIM(v) { kimSec(v); }, KAHRAMAN, KAHRAMANLAR, SOZ, FRIENDS, takim, KimScene, LoseScene, SARKI, HATA, Scene, Game, startRun, Inp, Snd, Music, FX, View, tick, LoadScene, TitleScene, DiffScene, CastScene, HowScene, KolScene, AdScene, TabloScene, SKOR, IntroScene, UI, KOLAD, SumScene, WinScene, PlayScene, KatilScene, AG, OdaScene, MisafirScene, UzakKlavye, EkipTus, DuelGame, DuelAyarScene, DukkanScene, DuelLoad, DuelScene, DuelSonScene, duelKur, genAlan, alanSec, buildTerrain, DUKKAN, MALLAR, AKSESUAR, sepetTutar, malSiniri, DBUTCE, Klavye, Kol, TUSMAP, saved, Player, genlik: () => View, HUD, Enemy, Boss, Bora, Plak, Rock, KSES, DOST, PLAN, GOZ, ODAP, ODALAR, IZIN, NCH, WEAPONS, genLevel, CHARS, IMG, Prop, Pick, Ally, SPECIALS, SLOTS, AMMO, THEMES, SFX, SONGS, Store, FEN, MAT, soruYap, torba }; } Scene.set(new TitleScene()); SKOR.bekleyen(); requestAnimationFrame(t => { lastT = t; frame(t); }); }).catch(e => { console.error(e); ctx.fillText(String(e), canvas.width / 2, canvas.height / 2 + 50); });
 
 })();
 </script>
